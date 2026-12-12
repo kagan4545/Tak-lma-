@@ -43,6 +43,8 @@ export const overlaps = (p, q) => Math.hypot(p.x - q.x, p.z - q.z) < INR[p.s] + 
    item:  eşya                  { s,x,z,r, lv, t: tc|box|bed, n } */
 export const TIERS = ["twig", "wood", "stone", "metal", "hq"];
 export const LAYERS = ["found", "block", "floor", "edge", "stair", "item"];
+// Temel yüksekliği: Rust'ta temel serbest konurken biraz yukarı/aşağı konabilir, eteği yere kadar uzar.
+export const FH_MIN = 0.5, FH_MAX = 3, FH_DEFAULT = 1;
 export const createBase = () => ({ found: {}, block: {}, floor: {}, edge: {}, stair: {}, item: {} });
 export function setPiece(b, layer, key, piece) { if (piece) b[layer][key] = piece; else delete b[layer][key]; }
 export const addFoundation = (b, p, tier) => (b.found[polyKey(p)] = { ...geo(p), tier }, polyKey(p));
@@ -350,5 +352,7 @@ export function decode(str) {
   const poly = p => p && TIERS.includes(p.tier) && (p.s === "sq" || p.s === "tri") && isFinite(p.x) && isFinite(p.z);
   if (![...Object.values(o.found), ...Object.values(o.block), ...Object.values(o.floor), ...Object.values(o.stair)].every(poly) || !Object.values(o.edge).every(p => p && TIERS.includes(p.tier)))
     throw new Error(L("Base kodunda bilinmeyen parça var", "Unknown piece in base code"));
-  return Object.fromEntries(LAYERS.map(k => [k, o[k]]));
+  const out = Object.fromEntries(LAYERS.map(k => [k, o[k]]));
+  if (Number.isFinite(o.fh) && o.fh >= FH_MIN && o.fh <= FH_MAX) out.fh = o.fh; // temel yüksekliği (m)
+  return out;
 }

@@ -5,11 +5,14 @@ import { L, fmt, EXP } from "./engine.gen.js";
 import {
   S, TIERS, TIER_NAME, RES_NAME, createBase, setPiece, footprints, polyEdges, polyKey, midKey, lk, geo, outward, inside, overlaps, verts,
   buildCost, upkeep, raidPath, suggestions, checks, encode, decode, pieceName, methodLabel, EXPLOSIVES, setExplosives, pathExplosives,
+  FH_MIN, FH_MAX, FH_DEFAULT,
 } from "./logic.js";
+import { step as designStep, newSearch, describe as describeDesign, build as buildDesign } from "./designer.js";
 
 const $ = id => document.getElementById(id);
-const WALL_H = 3, FOUND_H = 1, FLOOR_T = 0.2, T = 0.3, EYE = 1.6, REACH = 8;
-const lvlY = z => FOUND_H + z * WALL_H;
+const WALL_H = 3, FLOOR_T = 0.2, T = 0.3, EYE = 1.6, REACH = 8;
+const fh = () => base.fh ?? FH_DEFAULT;                 // temel yüksekliği (Rust'taki serbest yerleştirme yüksekliği)
+const lvlY = z => fh() + z * WALL_H;
 
 /* ───────── Yapı kağıdı, eşyalar, çekiç ───────── */
 const PLAN = [
@@ -276,7 +279,7 @@ function drawStair(parent, p, o, data) {
   const c = COLOR[p.tier], d = data && { ...data, walk: true };
   if (p.t === "steps") { // temel basamağı: temelin dışında, kenara dik
     const g = local(parent, p, 0);
-    for (let i = 0; i < 3; i++) cube(g, c, o, 0.5, (3 - i) / 3, 3, 0.25 + i * 0.5, (3 - i) / 6, 0, d);
+    const h = fh(); for (let i = 0; i < 3; i++) cube(g, c, o, 0.5, (3 - i) / 3 * h, 3, 0.25 + i * 0.5, (3 - i) / 6 * h, 0, d);
     return;
   }
   const g = local(parent, p, lvlY(p.lv), (p.rot || 0) * Math.PI / 2);
@@ -309,7 +312,7 @@ let hotKeys = new Set(), pvKeys = new Set(), solids = [], walkers = [];
 function rebuild() {
   world.clear();
   const sty = (layer, key, lv) => ({ fade: lv > ui.show && ui.mode === "top", hot: hotKeys.has(layer + key), pv: pvKeys.has(layer + key) });
-  for (const k in base.found) { const p = base.found[k]; prism(world, p, FOUND_H + 0.5, -0.5, COLOR[p.tier], sty("found", k, 0), { layer: "found", key: k, lv: 0, top: 0 }); }
+  for (const k in base.found) { const p = base.found[k]; prism(world, p, fh() + 0.5, -0.5, COLOR[p.tier], sty("found", k, 0), { layer: "found", key: k, lv: 0, top: 0 }); }
   for (const k in base.block) { const p = base.block[k]; prism(world, p, WALL_H, lvlY(p.lv), COLOR[p.tier], sty("block", k, p.lv), { layer: "block", key: k, lv: p.lv, top: p.lv + 1 }); }
   for (const k in base.floor) { const p = base.floor[k]; drawFloor(world, k, p, sty("floor", k, p.lv), { layer: "floor", key: k, lv: p.lv, top: p.lv }); }
   for (const k in base.edge) { const p = base.edge[k]; drawEdge(world, k, p, sty("edge", k, p.lv), { layer: "edge", key: k, lv: p.lv, ...(["half", "low"].includes(p.t) ? {} : { top: p.lv + 1 }) }); }
@@ -448,7 +451,7 @@ function showGhost(c) {
     return;
   }
   const o = { ghost: true }, p = c.piece;
-  if (c.layer === "found") prism(ghost, p, FOUND_H + 0.5, -0.5, "#7fe07a", o);
+  if (c.layer === "found") prism(ghost, p, fh() + 0.5, -0.5, "#7fe07a", o);
   else if (c.layer === "block") prism(ghost, p, WALL_H, lvlY(p.lv), "#7fe07a", o);
   else if (c.layer === "floor") drawFloor(ghost, c.key, p, o);
   else if (c.layer === "edge") drawEdge(ghost, c.key, p, o);
@@ -573,6 +576,7 @@ document.addEventListener("mousemove", ev => {
 canvas.addEventListener("contextmenu", e => e.preventDefault());
 canvas.addEventListener("wheel", e => {
   if (ui.mode !== "fps") return; e.preventDefault();
+  if (e.shiftKey) return setFH(fh() + (e.deltaY < 0 ? 0.25 : -0.25));
   const list = listOf(ui.slot), i = (list.findIndex(x => x.id === ui[ui.slot]) + (e.deltaY > 0 ? 1 : -1) + list.length) % list.length;
   ui[ui.slot] = list[i].id; refreshUI();
 }, { passive: false });
@@ -590,6 +594,7 @@ addEventListener("keydown", e => {
   if (e.code === "KeyR") { ui.rot = (ui.rot + 1) % 24; saveUI(); }
   if (e.code === "KeyE") { const h = aimInfo(aimHit(lastEv)); if (h && h.data.layer) toggleDoor(h.data.layer, h.data.key); }
   if (e.code === "KeyF" && ui.mode === "fps") { player.fly = !player.fly; player.vy = 0; toast(player.fly ? L("Uçma açık (Space yukarı, C aşağı)", "Fly on (Space up, C down)") : L("Uçma kapalı", "Fly off")); }
+  if (e.code === "PageUp" || e.code === "PageDown") { e.preventDefault(); setFH(fh() + (e.code === "PageUp" ? 0.25 : -0.25)); }
   if (e.code === "KeyV") setMode(ui.mode === "fps" ? "top" : "fps");
   if (e.code === "KeyT") { ui.tier = TIERS[(TIERS.indexOf(ui.tier) + 1) % TIERS.length]; refreshUI(); toast(L("Koyma seviyesi: ", "Place tier: ") + L(...TIER_NAME[ui.tier])); }
 });
@@ -600,6 +605,11 @@ function setMode(m) {
   $("lock").hidden = m !== "fps" || !!document.pointerLockElement;
   $("cross").hidden = m !== "fps"; grid.visible = m === "top"; hand.visible = m === "fps";
   rebuild(); refreshUI();
+}
+function setFH(v) {
+  v = Math.round(Math.min(FH_MAX, Math.max(FH_MIN, v)) * 4) / 4;
+  if (v === fh()) return toast(L(`Temel yüksekliği ${FH_MIN}–${FH_MAX} m arası`, `Foundation height is ${FH_MIN}–${FH_MAX} m`));
+  snapshot(); base.fh = v; changed(); refreshUI(); toast(L(`Temel yüksekliği: ${v} m`, `Foundation height: ${v} m`));
 }
 function undo() { if (!history.length) return; future.push(encode(base)); base = decode(history.pop()); changed(); }
 function redo() { if (!future.length) return; history.push(encode(base)); base = decode(future.pop()); changed(); }
@@ -619,6 +629,8 @@ function leftPanel() {
     <div class="row mode"><button class="btn${ui.mode === "fps" ? " on" : ""}" data-mode="fps">${L("Oyuncu", "Player")}</button><button class="btn${ui.mode === "top" ? " on" : ""}" data-mode="top">${L("Yukarıdan", "Top view")}</button></div>
     <h2>${L("Yapı kağıdı", "Building plan")} <kbd>1</kbd></h2>
     ${GROUPS.map(g => `<section><h3>${L(...g.n)}</h3><div class="grid">${g.ids.map(id => `<button class="btn${sel("plan", id)}" data-plan="${id}">${nm(PLAN.find(p => p.id === id))}</button>`).join("")}</div></section>`).join("")}
+    <section><h3>${L("Temel yüksekliği", "Foundation height")} <kbd>PgUp/PgDn</kbd></h3><div class="row tier"><button class="btn" data-fh="-1">−</button><button class="btn" disabled>${fh().toFixed(2).replace(/0$/, "")} m</button><button class="btn" data-fh="1">+</button></div>
+      <p class="note">${L("Rust'ta temeli serbest koyarken biraz yukarı ya da aşağı koyabilirsin; eteği yere kadar uzar. Bütün base'i yükseltir.", "In Rust a freehand foundation can sit a bit higher or lower; its skirt reaches the ground. Raises the whole base.")}</p></section>
     <section><h3>${L("Koyarken seviye", "Place as")} <kbd>T</kbd></h3><div class="row tier">${TIERS.map(t => `<button class="btn${ui.tier === t ? " on" : ""}" data-tier="${t}"><span class="sw" style="background:${COLOR[t]}"></span>${L(...TIER_NAME[t])}</button>`).join("")}</div>
       <p class="note">${L("Oyundaki gibi Twig koy, sonra çekiçle yükselt; istersen buradan doğrudan seç.", "Place twig like in game and upgrade with the hammer, or pick a tier here.")}</p></section>
     <h2>${L("Çekiç", "Hammer")} <kbd>2</kbd></h2><div class="grid">${HAMMER.map(h => `<button class="btn${sel("hammer", h.id)}" data-hammer="${h.id}">${nm(h)}</button>`).join("")}</div>
@@ -629,6 +641,7 @@ function leftPanel() {
     <p class="note"><a href="https://kagan4545.github.io/Tak-lma-/">‹ RaidKit</a></p>`;
   el.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => setMode(b.dataset.mode));
   for (const s of ["plan", "hammer", "deploy"]) el.querySelectorAll(`[data-${s}]`).forEach(b => b.onclick = () => { ui.slot = s; ui[s] = b.dataset[s]; refreshUI(); });
+  el.querySelectorAll("[data-fh]").forEach(b => b.onclick = () => setFH(fh() + 0.25 * +b.dataset.fh));
   el.querySelectorAll("[data-tier]").forEach(b => b.onclick = () => { ui.tier = b.dataset.tier; refreshUI(); });
   el.querySelectorAll("[data-show]").forEach(b => b.onclick = () => { ui.show = +b.dataset.show; refreshUI(); rebuild(); });
   $("a-undo").onclick = undo;
@@ -680,6 +693,7 @@ function analyze() {
   const sg = path ? suggestions(base) : { up: [], down: [] };
   const cost = buildCost(base), up = upkeep(base), ch = Object.keys(base.found).length ? checks(base, ui.people) : [];
   P.innerHTML = `
+    <section class="card" id="designer"></section>
     <section class="card">
       <div class="tabs"><button class="btn${ui.target === "tc" ? " on" : ""}" data-tg="tc">${L("TC'ye raid", "Raid to TC")}</button><button class="btn${ui.target === "box" ? " on" : ""}" data-tg="box"${has("box") ? "" : " disabled"}>${L("Loot'a raid", "Raid to loot")}</button></div>
       ${raidHtml}
@@ -699,6 +713,7 @@ function analyze() {
       <textarea id="code" spellcheck="false">${encode(base)}</textarea>
       <div class="row" style="margin-top:6px"><button class="btn" id="b-copy">${L("Kopyala", "Copy")}</button><button class="btn" id="b-load">${L("Yapıştırılanı yükle", "Load pasted")}</button></div>
     </section>`;
+  renderDesigner(true);
   P.querySelectorAll("[data-tg]").forEach(b => b.onclick = () => { ui.target = b.dataset.tg; saveUI(); analyze(); });
   P.querySelectorAll("[data-pp]").forEach(b => b.onclick = () => { ui.people = +b.dataset.pp; saveUI(); analyze(); });
   P.querySelectorAll("[data-ex]").forEach(b => b.onclick = () => {
@@ -712,6 +727,35 @@ function analyze() {
   P.querySelectorAll("[data-down]").forEach(b => { b.onclick = () => applyS(sg.down[+b.dataset.down]); preview(sg.down[+b.dataset.down], b.parentElement); });
   $("b-copy").onclick = async () => { const ta = $("code"); try { await navigator.clipboard.writeText(ta.value); toast(L("Kopyalandı", "Copied")); } catch (e) { ta.select(); toast(L("Seçildi: Ctrl+C", "Selected: Ctrl+C")); } };
   $("b-load").onclick = () => { try { const nb = decode($("code").value); snapshot(); base = nb; changed(); frame(); spawn(); toast(L("Base yüklendi", "Base loaded")); } catch (e) { toast(e.message); } };
+}
+/* ───────── Base tasarlayıcı: sürekli yeni model dener, en güçlüleri tutar ───────── */
+const des = { on: false, st: newSearch(), key: "", shown: 0 };
+const BUDGET_NAME = { cheap: ["Ucuz", "Cheap"], mid: ["Orta", "Medium"], rich: ["Pahalı", "Rich"] };
+function renderDesigner(force) {
+  const el = $("designer"); if (!el) return;
+  const now = performance.now(); if (!force && now - des.shown < 350) return; des.shown = now;
+  const b = ui.budget || "mid", st = des.st;
+  el.innerHTML = `<h2>${L("Base tasarla", "Design a base")}</h2>
+    <p class="note" style="margin-bottom:6px">${L(`Oyuncuların kullandığı kalıplardan (kare çekirdek, üçgen/kare petek, üçgen airlock, yüksek temelli TC bunker, katlı ev) sürekli yeni model dener; ${ui.people} kişi ve upkeep bütçesine göre en zor raid yiyenleri tutar.`, `Keeps trying new models from common player layouts (core, honeycomb, triangle airlock, stacked-foundation TC bunker) and keeps the hardest to raid for ${ui.people} players within the upkeep budget.`)}</p>
+    <div class="tabs">${Object.keys(BUDGET_NAME).map(k => `<button class="btn${b === k ? " on" : ""}" data-bd="${k}">${L(...BUDGET_NAME[k])}</button>`).join("")}</div>
+    <div class="row"><button class="btn${des.on ? " on" : ""}" id="d-run">${des.on ? L("Durdur", "Stop") : st.tried ? L("Devam et", "Continue") : L("Tasarlamaya başla", "Start designing")}</button>
+      ${st.tried ? `<span class="muted" style="align-self:center">${L("Denenen", "Tried")}: ${fmt(st.tried)}</span>` : ""}</div>
+    ${st.top.map((t, i) => `<div class="sug"><div><b>${fmt(Math.min(t.s.raid, t.s.loot))}</b> <span class="muted">${L("sülfür", "sulfur")}</span> · ${describeDesign(t.P, L)}<br>
+      <span class="muted">TC ${fmt(t.s.raid)} · loot ${fmt(t.s.loot)} · upkeep ≈ ${fmt(t.s.uv)} / ${fmt(t.s.limit)} ${L("taş değeri", "stone value")}${t.s.bad ? " · " + L(`${t.s.bad} uyarı`, `${t.s.bad} warnings`) : ""}</span></div><button data-load="${i}">${L("Yükle", "Load")}</button></div>`).join("")}
+    ${st.top.length ? `<p class="note">${L("Upkeep taş değeri yaklaşık: odun 0,5 · taş 1 · metal 2 · HQM 60.", "Upkeep stone value is rough: wood 0.5 · stone 1 · metal 2 · HQM 60.")}</p>` : ""}`;
+  el.querySelectorAll("[data-bd]").forEach(x => x.onclick = () => { ui.budget = x.dataset.bd; saveUI(); des.st = newSearch(); renderDesigner(true); });
+  $("d-run").onclick = () => { des.on = !des.on; renderDesigner(true); if (des.on) runDesigner(); };
+  el.querySelectorAll("[data-load]").forEach(x => x.onclick = () => { const t = des.st.top[+x.dataset.load]; snapshot(); base = buildDesign(t.P, ui.people); openDoors.clear(); changed(); frame(); spawn(); toast(L("Model yüklendi · Ctrl+Z geri alır", "Model loaded · Ctrl+Z undoes")); });
+}
+function runDesigner() {
+  if (!des.on) return;
+  const key = ui.people + "|" + (ui.budget || "mid");
+  if (key !== des.key) { des.key = key; des.st = newSearch(); }
+  const t = performance.now();
+  while (performance.now() - t < 25) designStep(des.st, ui.people, ui.budget || "mid");
+  if (des.st.tried >= 5000) des.on = false;
+  renderDesigner(!des.on);
+  if (des.on) setTimeout(runDesigner, 20);
 }
 function drawPath(path) {
   pathLine.clear();
