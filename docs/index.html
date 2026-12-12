@@ -372,6 +372,8 @@ h2 { font-family: var(--f-display); font-weight: 700; text-transform: uppercase;
 .top-r { display: flex; align-items: center; gap: 8px; }
 .hbtn { min-width: 34px; height: 34px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font-family: var(--f-display); font-weight: 700; font-size: .95rem; letter-spacing: .04em; }
 .hbtn.lang { color: var(--sulfur); border-color: var(--sulfur-dim); }
+.hbtn.base { display: none; align-items: center; text-decoration: none; color: var(--sulfur); border-color: var(--sulfur-dim); }
+@media (min-width: 980px) and (hover: hover) { .hbtn.base { display: inline-flex; } }
 
 /* Tanıtım rehberi */
 /* Sponsor sunucu kutusu */
@@ -963,6 +965,7 @@ body.spot-dock .dock { z-index: 41; }
     <div class="brand"><svg class="i"><use href="#i-c4"/></svg><h1 lang="en">Raid<span>Kit</span></h1></div>
     <div class="top-r">
       <small id="top-sub"></small>
+      <a class="hbtn base" id="base-link" data-i18n="baseLink" href="https://kagan4545.github.io/Tak-lma-/base.html" target="_blank" rel="noopener">Base Yapım</a>
       <button class="hbtn" id="help-btn" aria-label="Rehber / Guide">?</button>
       <button class="hbtn lang" id="lang-btn" aria-label="Dil / Language"></button>
     </div>
@@ -1498,7 +1501,7 @@ const STATIC = {
   expsTitle: ["Kullanabileceğin patlayıcılar", "Explosives you can use"],
   glTitle: ["Bomba atarın (Grenade Launcher) var mı?", "Do you have a grenade launcher?"],
   whatBreak: ["Ne patlatacaksın?", "What are you breaking?"],
-  example: ["örnek", "example"], reset: ["Sıfırla", "Reset"],
+  example: ["örnek", "example"], reset: ["Sıfırla", "Reset"], baseLink: ["Base Yapım", "Base Builder"],
   kitTitle: ["Raid kiti", "Raid kit"], kitClear: ["Kiti temizle", "Clear kit"],
   kitNote: ["Raid için yanına alacaklarını seç. Patlayıcılar Raid ekranından gelir; burada mermi, bomba, smoke, sağlık ve yedek patlayıcı eklersin. Hepsi plana ve toplama hesabına eklenir.",
             "Pick what you bring on the raid. Explosives come from the Raid tab; here you add ammo, grenades, smoke, meds and spare explosives. Everything goes into the plan and the farming math."],

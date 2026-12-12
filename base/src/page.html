@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaidKit · Base Yapım</title>
+<meta name="description" content="RaidKit Base Yapım: Rust base'ini 3D kur, en ucuz raid yolunu, maliyeti ve upkeep'i gör.">
+<meta name="theme-color" content="#181210">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #110d0c; --panel: #1b1513; --panel-2: #241a17; --raised: #2e211d; --line: #3d2b26;
+  --fg: #f0e6e0; --muted: #a8948b; --red: #e2513a; --red-hi: #f06a50; --red-dim: #7a2a1d; --ok: #7fbf6a; --warn: #f2a33a;
+  --f-display: "Saira Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Consolas, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px/1.4 var(--f-body); overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.app { display: grid; grid-template-columns: 230px 1fr 360px; height: 100vh; }
+aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+aside.right { border-right: 0; border-left: 1px solid var(--line); }
+h1 { font: 800 1.25rem var(--f-display); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
+h1 b { color: var(--red); }
+h1 small { display: block; font-size: .72rem; color: var(--muted); letter-spacing: .12em; }
+h2 { font: 700 .82rem var(--f-display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+a { color: var(--muted); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.row { display: flex; gap: 5px; flex-wrap: wrap; }
+.btn { background: var(--panel-2); border: 1.5px solid var(--line); border-radius: 9px; padding: 6px 8px; text-align: left; font-size: .84rem; display: flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: #5a3f37; }
+.btn.on { border-color: var(--red); background: #3a1f19; }
+.btn kbd { margin-left: auto; font: 500 .68rem var(--f-mono); color: var(--muted); }
+.sw { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 1px solid #0006; }
+.tier .btn, .lvl .btn { flex: 1; justify-content: center; padding: 6px 4px; }
+.card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.big { font: 800 1.9rem var(--f-display); color: var(--red-hi); line-height: 1; }
+.big small { font-size: .9rem; color: var(--muted); font-weight: 600; margin-left: 4px; }
+.step { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; padding: 5px 0; border-top: 1px dashed var(--line); font-size: .84rem; }
+.step:first-of-type { border-top: 0; }
+.step i { font-style: normal; color: var(--red); font-weight: 700; }
+.step small, .muted { color: var(--muted); font-size: .76rem; }
+.step b { font-family: var(--f-mono); font-size: .8rem; }
+.sug { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px dashed var(--line); font-size: .84rem; }
+.sug:first-of-type { border-top: 0; }
+.sug div { flex: 1; }
+.sug .plus { color: var(--ok); font-family: var(--f-mono); font-size: .78rem; }
+.sug button { background: var(--raised); border: 1px solid var(--line); border-radius: 7px; padding: 3px 8px; font-size: .76rem; }
+.chk { display: flex; gap: 6px; font-size: .84rem; padding: 2px 0; }
+.chk i { font-style: normal; font-weight: 700; width: 14px; }
+.chk.ok i { color: var(--ok); } .chk.no i { color: var(--warn); }
+.res { display: flex; justify-content: space-between; font-size: .84rem; padding: 2px 0; }
+.res b { font-family: var(--f-mono); }
+textarea { width: 100%; height: 58px; resize: vertical; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; font: 11px var(--f-mono); padding: 6px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs .btn { flex: 1; justify-content: center; padding: 4px; font-size: .78rem; }
+main { position: relative; min-width: 0; }
+canvas { display: block; width: 100%; height: 100%; }
+.hud { position: absolute; left: 12px; bottom: 10px; font-size: .78rem; color: var(--muted); background: #110d0ccc; border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; pointer-events: none; }
+.hud b { color: var(--fg); }
+.tip { position: absolute; right: 12px; top: 10px; font-size: .8rem; background: #110d0ccc; border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; pointer-events: none; }
+.toast { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: var(--red-dim); border: 1px solid var(--red); border-radius: 9px; padding: 6px 12px; font-size: .84rem; }
+.note { font-size: .74rem; color: var(--muted); margin: 0; }
+.narrow { display: none; }
+@media (max-width: 899px) { .app { display: none; } .narrow { display: block; padding: 24px; } }
+</style>
+</head>
+<body>
+<div class="narrow" id="narrow"></div>
+<div class="app">
+  <aside>
+    <h1>Raid<b>Kit</b><small id="t-sub">Base Yapım</small></h1>
+    <section><h2 id="t-tools">Parça</h2><div class="grid" id="tools"></div></section>
+    <section id="sec-tier"><h2 id="t-tier">Seviye</h2><div class="row tier" id="tiers"></div></section>
+    <section id="sec-door"><h2 id="t-door">Kapı</h2><div class="row" id="doors"></div></section>
+    <section><h2 id="t-lvl">Kat</h2><div class="row lvl" id="levels"></div></section>
+    <section class="row" id="actions"></section>
+    <p class="note" id="t-help"></p>
+    <p class="note"><a href="index.html" id="t-back">‹ RaidKit</a></p>
+  </aside>
+  <main><canvas id="c"></canvas><div class="hud" id="hud"></div><div class="tip" id="tip" hidden></div><div class="toast" id="toast" hidden></div></main>
+  <aside class="right" id="panel"></aside>
+</div>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

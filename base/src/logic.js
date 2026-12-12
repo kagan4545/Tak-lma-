@@ -44,7 +44,7 @@ export function buildCost(b) {
   for (const k in b.f) each("f", b.f[k]);
   for (const k in b.e) each("e", b.e[k]);
   for (const k in b.c) each("c", b.c[k]);
-  for (const k in b.d) addTo(c, ITEM[b.d[k].t] || {});
+  for (const k in b.d) addTo(c, ITEM[b.d[k].t] || {}, b.d[k].n || 1);
   return { ...c, blocks };
 }
 
@@ -140,7 +140,10 @@ export function raidPath(b, target = "tc") {
     const r = pieceRaid(p);
     steps.unshift({ layer, key, piece: p, sulfur: r.sulfur, what: r.what, method: r.via ? bestMethod(r.via) : null });
   }
-  return { sulfur: dist[hit], steps, cells: (() => { const c = []; for (let n = hit; n >= 0; n = prev[n]) c.unshift([n % W + B.x0, Math.floor(n / W) % D + B.y0, Math.floor(n / (W * D))]); return c; })() };
+  const chain = []; for (let n = hit; n >= 0; n = prev[n]) chain.unshift(n);
+  let s0 = 0; while (s0 < chain.length - 1 && dist[chain[s0 + 1]] === 0) s0++;
+  const cells = chain.slice(s0).map(n => [n % W + B.x0, Math.floor(n / W) % D + B.y0, Math.floor(n / (W * D))]);
+  return { sulfur: dist[hit], steps, cells };
 }
 
 // Ana hedef: TC; TC yoksa kutular
@@ -165,16 +168,31 @@ export function suggestions(b) {
   const base = minRaid(b), up = [], down = [];
   if (!isFinite(base)) return { base, up, down };
   const path = raidPath(b, mainTarget(b));
+  const tryUp = (changes, text) => {
+    const nb = clone(b); for (const c of changes) nb[c.layer][c.key] = c.piece;
+    const gain = minRaid(nb) - base;
+    if (gain <= 0) return;
+    const pay = zero();
+    for (const c of changes) addTo(pay, diff(sum(pieceCost(c.layer, b[c.layer][c.key])), sum(pieceCost(c.layer, c.piece))));
+    up.push({ changes, gain, text, cost: costText(pay) });
+  };
+  // 1) Yoldaki parçayı tek başına yükselt
   const seen = new Set();
   for (const s of path.steps) {
     if (seen.has(s.key + s.layer)) continue; seen.add(s.key + s.layer);
-    for (const np of upgrades(s.piece)) {
-      const nb = clone(b); nb[s.layer][s.key] = np;
-      const gain = minRaid(nb) - base;
-      if (gain <= 0) continue;
-      const pay = diff(sum(pieceCost(s.layer, s.piece)), sum(pieceCost(s.layer, np)));
-      up.push({ layer: s.layer, key: s.key, piece: np, gain, text: `${pieceName(s.piece)}: ${changeText(s.piece, np)}`, cost: costText(pay) });
-    }
+    for (const np of upgrades(s.piece)) tryUp([{ layer: s.layer, key: s.key, piece: np }], `${pieceName(s.piece)}: ${changeText(s.piece, np)}`);
+  }
+  // 2) Toplu: aynı seviyedeki tüm duvar/tavanları ya da aynı türdeki tüm kapıları bir üst seviyeye çıkar
+  //    (çoğu base'de dış parçalar aynı ucuzlukta olduğu için tek parça yükseltmek raid'i değiştirmez)
+  for (const tier of TIERS.slice(0, -1)) {
+    const ch = [];
+    for (const layer of ["e", "c"]) for (const key in b[layer]) if (b[layer][key].tier === tier) ch.push({ layer, key, piece: { ...b[layer][key], tier: TIERS[TIERS.indexOf(tier) + 1] } });
+    if (ch.length > 1) tryUp(ch, L(`Tüm ${L(...TIER_NAME[tier]).toLowerCase()} parçalar → ${L(...TIER_NAME[TIERS[TIERS.indexOf(tier) + 1]])} (${ch.length} parça)`, `All ${tier} pieces → ${TIERS[TIERS.indexOf(tier) + 1]} (${ch.length} pieces)`));
+  }
+  for (const [from, to] of [["wood", "metal"], ["metal", "hq"]]) {
+    const ch = [];
+    for (const layer of ["e", "c"]) for (const key in b[layer]) { const p = b[layer][key]; if ((p.t === "doorway" || p.t === "hatch") && p.door === from) ch.push({ layer, key, piece: { ...p, door: to } }); }
+    if (ch.length > 1) tryUp(ch, L(`Tüm ${L(...DOOR_NAME[from]).toLowerCase()}lar ve kapaklar → ${L(...DOOR_NAME[to])} (${ch.length})`, `All ${from} doors/hatches → ${to} (${ch.length})`));
   }
   up.sort((x, y) => y.gain - x.gain);
   // Ucuzlatma: bir parçayı bir seviye düşürmek en ucuz raid'i değiştirmiyorsa
@@ -183,16 +201,16 @@ export function suggestions(b) {
     if (i < 3) continue; // sadece metal ve HQ
     const np = { ...p, tier: TIERS[i - 1] }, nb = clone(b); nb[layer][key] = np;
     if (minRaid(nb) < base) continue;
-    down.push({ layer, key, piece: np, text: `${pieceName(p)}: ${changeText(p, np)}`, save: costText(diff(sum(pieceCost(layer, np)), sum(pieceCost(layer, p)))), hq: p.tier === "hq" });
+    down.push({ changes: [{ layer, key, piece: np }], text: `${pieceName(p)}: ${changeText(p, np)}`, save: costText(diff(sum(pieceCost(layer, np)), sum(pieceCost(layer, p)))), hq: p.tier === "hq" });
   }
   down.sort((x, y) => y.hq - x.hq);
-  return { base, up: up.slice(0, 3), down: down.slice(0, 5) };
+  return { base, up: up.slice(0, 4), down: down.slice(0, 5) };
 }
 function sum({ block, extra }) { const s = zero(); for (const r of RES) s[r] = block[r] + extra[r]; return s; }
 
 /* ───────── 2-3 kişi kontrolü ───────── */
 export function checks(b, people = 3) {
-  const n = t => Object.values(b.d).filter(d => d.t === t).length;
+  const n = t => Object.values(b.d).filter(d => d.t === t).reduce((s, d) => s + (d.n || 1), 0);
   const out = [], tc = raidPath(b, "tc"), found = Object.keys(b.f).length;
   out.push(n("tc") ? { ok: true, text: L("TC var", "Tool Cupboard placed") } : { ok: false, text: L("TC yok: koymazsan base çürür ve herkes yapı yapar", "No TC: the base will decay and anyone can build") });
   if (tc) {

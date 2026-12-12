@@ -20,6 +20,11 @@ Bu klasör, `../index.html`'deki uygulamayı App Store'a gönderilebilir bir iPh
 
 `index.html`'i değiştirdikten sonra `npm run sync` çalıştır, değişiklik iPhone projesine kopyalanır.
 
+## Base Yapım (bilgisayar sayfası)
+- Kaynak: `../base/src/` (`logic.js` hesap, `main.js` 3D ekran, `page.html` sayfa). Hasar sayıları `../index.html`'den otomatik alınır.
+- `npm run build:base` → `../docs/base.html` (three.js gömülü, internetsiz). `npm run test:base` → hesap testleri.
+- iPhone uygulamasına girmez; RaidKit'te sadece geniş ekranda "Base Yapım" düğmesi görünür.
+
 ## Yayından önce yapılacaklar (sırayla)
 
 ### 1. Apple Developer hesabı
