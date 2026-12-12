@@ -1,6 +1,6 @@
 // Base Yapım: base modeli, yapı maliyeti, upkeep, en ucuz raid yolu ve öneriler.
 // Arayüzden bağımsız; node ile test edilir (base/test).
-import { L, fmt, EXP, ORDER, TARGETS, methods } from "./engine.gen.js";
+import { L, fmt, EXP, ORDER, TARGETS, methods, state } from "./engine.gen.js";
 
 /* ───────── Model ─────────
    Hücre 3 m kare. f: temel "x,y" (sadece kat 0)
@@ -70,6 +70,14 @@ const WALL_T = { wood: "wwall", stone: "stwall", metal: "smwall", hq: "awall" };
 const DOOR_T = { wood: "wdoor", metal: "sdoor", hq: "adoor", garage: "gdoor" };
 const HATCH_T = { metal: "hatch", hq: "ahatch" };
 const best = new Map();
+// Kullanılabilir patlayıcılar (RaidKit ile aynı kimlikler); en az biri açık kalır
+export const EXPLOSIVES = ORDER.filter(k => k !== "he");
+export function setExplosives(list) {
+  const on = EXPLOSIVES.filter(k => list.includes(k));
+  for (const k of ORDER) state.enabled[k] = on.includes(k);
+  if (!on.length) state.enabled.c4 = true;
+  best.clear();
+}
 export function bestMethod(id) {
   if (!best.has(id)) { const t = TARGETS.find(x => x.id === id); best.set(id, methods(t)[0] || null); }
   return best.get(id);
@@ -102,36 +110,55 @@ function bounds(b) {
   return { x0: x0 - 1, y0: y0 - 1, x1: x1 + 1, y1: y1 + 1, z1: z1 + 1 };
 }
 
-// Hedefe (tc ya da box) dışarıdan en ucuz yol. Yoksa null.
-export function raidPath(b, target = "tc") {
-  const goals = Object.keys(b.d).filter(k => b.d[k].t === target);
-  if (!goals.length) return null;
-  const B = bounds(b), W = B.x1 - B.x0 + 1, D = B.y1 - B.y0 + 1, H = B.z1 + 1;
-  const id = (x, y, z) => ((z * D) + (y - B.y0)) * W + (x - B.x0);
-  const N = W * D * H, dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), via = new Array(N);
-  const heap = [];
+// Hücre grafiği: komşu hücreler arası geçiş = aradaki parçayı kırma maliyeti
+function graph(b) {
+  const B = bounds(b); if (!B) return null;
+  const W = B.x1 - B.x0 + 1, D = B.y1 - B.y0 + 1, H = B.z1 + 1;
+  const id = (x, y, z) => x < B.x0 || x > B.x1 || y < B.y0 || y > B.y1 || z < 0 || z > B.z1 ? -1 : ((z * D) + (y - B.y0)) * W + (x - B.x0);
+  const xyz = n => [n % W + B.x0, Math.floor(n / W) % D + B.y0, Math.floor(n / (W * D))];
+  const outside = [];
+  for (let z = 0; z < H; z++) for (let y = B.y0; y <= B.y1; y++) for (let x = B.x0; x <= B.x1; x++)
+    if (x === B.x0 || x === B.x1 || y === B.y0 || y === B.y1 || z === B.z1) outside.push(id(x, y, z));
+  const cells = t => Object.keys(b.d).filter(k => b.d[k].t === t).map(k => id(...k.split(",").map(Number))).filter(n => n >= 0);
+  return { B, N: W * D * H, id, xyz, outside, cells };
+}
+// Bir parçanın iki yanındaki hücreler
+function sides(G, layer, key) {
+  const q = key.split(","), [x, y, z] = layer === "e" ? q.slice(1).map(Number) : q.map(Number);
+  if (layer === "c") return [G.id(x, y, z - 1), G.id(x, y, z)];
+  return q[0] === "h" ? [G.id(x, y - 1, z), G.id(x, y, z)] : [G.id(x - 1, y, z), G.id(x, y, z)];
+}
+// Dijkstra: kaynaklardan tüm hücrelere en ucuz maliyet (stop: bu hücrelerden birine varınca dur)
+function field(b, G, sources, stop) {
+  const dist = new Float64Array(G.N).fill(Infinity), prev = new Int32Array(G.N).fill(-1), via = new Array(G.N), heap = [];
   const push = (d, n) => { heap.push([d, n]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-  // Dışarısı: kutunun kenar hücreleri ve en üst kat
-  for (let z = 0; z < H; z++) for (let y = B.y0; y <= B.y1; y++) for (let x = B.x0; x <= B.x1; x++)
-    if (x === B.x0 || x === B.x1 || y === B.y0 || y === B.y1 || z === B.z1) { dist[id(x, y, z)] = 0; push(0, id(x, y, z)); }
-  const goalSet = new Set(goals.map(k => { const [x, y, z] = k.split(",").map(Number); return id(x, y, z); }));
+  for (const n of sources) { dist[n] = 0; push(0, n); }
   const cost = (layer, key) => { const p = b[layer][key]; return p ? pieceRaid(p).sulfur : 0; };
   let hit = -1;
   while (heap.length) {
     const [d, n] = pop();
     if (d > dist[n]) continue;
-    if (goalSet.has(n)) { hit = n; break; }
-    const x = n % W + B.x0, y = Math.floor(n / W) % D + B.y0, z = Math.floor(n / (W * D));
-    const go = (nx, ny, nz, layer, key) => {
-      if (nx < B.x0 || nx > B.x1 || ny < B.y0 || ny > B.y1 || nz < 0 || nz > B.z1) return;
-      const m = id(nx, ny, nz), nd = d + cost(layer, key);
+    if (stop && stop.has(n)) { hit = n; break; }
+    const [x, y, z] = G.xyz(n);
+    const go = (m, layer, key) => {
+      if (m < 0) return;
+      const nd = d + cost(layer, key);
       if (nd < dist[m]) { dist[m] = nd; prev[m] = n; via[m] = [layer, key]; push(nd, m); }
     };
-    go(x + 1, y, z, "e", edgeKey("v", x + 1, y, z)); go(x - 1, y, z, "e", edgeKey("v", x, y, z));
-    go(x, y + 1, z, "e", edgeKey("h", x, y + 1, z)); go(x, y - 1, z, "e", edgeKey("h", x, y, z));
-    go(x, y, z + 1, "c", ceilKey(x, y, z + 1)); if (z > 0) go(x, y, z - 1, "c", ceilKey(x, y, z));
+    go(G.id(x + 1, y, z), "e", edgeKey("v", x + 1, y, z)); go(G.id(x - 1, y, z), "e", edgeKey("v", x, y, z));
+    go(G.id(x, y + 1, z), "e", edgeKey("h", x, y + 1, z)); go(G.id(x, y - 1, z), "e", edgeKey("h", x, y, z));
+    go(G.id(x, y, z + 1), "c", ceilKey(x, y, z + 1)); if (z > 0) go(G.id(x, y, z - 1), "c", ceilKey(x, y, z));
   }
+  return { dist, prev, via, hit };
+}
+
+// Hedefe (tc ya da box) dışarıdan en ucuz yol. Yoksa null.
+export function raidPath(b, target = "tc") {
+  const G = graph(b); if (!G) return null;
+  const goals = G.cells(target);
+  if (!goals.length) return null;
+  const { dist, prev, via, hit } = field(b, G, G.outside, new Set(goals));
   if (hit < 0) return null;
   const steps = [];
   for (let n = hit; prev[n] >= 0; n = prev[n]) {
@@ -140,10 +167,17 @@ export function raidPath(b, target = "tc") {
     const r = pieceRaid(p);
     steps.unshift({ layer, key, piece: p, sulfur: r.sulfur, what: r.what, method: r.via ? bestMethod(r.via) : null });
   }
+  // Çizgi: dışarıdaki gereksiz baş kısmı at, base'e girmeden önceki son hücreden başlat
   const chain = []; for (let n = hit; n >= 0; n = prev[n]) chain.unshift(n);
   let s0 = 0; while (s0 < chain.length - 1 && dist[chain[s0 + 1]] === 0) s0++;
-  const cells = chain.slice(s0).map(n => [n % W + B.x0, Math.floor(n / W) % D + B.y0, Math.floor(n / (W * D))]);
-  return { sulfur: dist[hit], steps, cells };
+  return { sulfur: dist[hit], steps, cells: chain.slice(s0).map(G.xyz) };
+}
+
+// Yolun toplam patlayıcısı: { c4: 3, ammo: 120, ... }
+export function pathExplosives(path) {
+  const t = {};
+  for (const s of path.steps) if (s.method) for (const k in s.method.parts) t[k] = (t[k] || 0) + s.method.parts[k];
+  return t;
 }
 
 // Ana hedef: TC; TC yoksa kutular
@@ -194,17 +228,25 @@ export function suggestions(b) {
     for (const layer of ["e", "c"]) for (const key in b[layer]) { const p = b[layer][key]; if ((p.t === "doorway" || p.t === "hatch") && p.door === from) ch.push({ layer, key, piece: { ...p, door: to } }); }
     if (ch.length > 1) tryUp(ch, L(`Tüm ${L(...DOOR_NAME[from]).toLowerCase()}lar ve kapaklar → ${L(...DOOR_NAME[to])} (${ch.length})`, `All ${from} doors/hatches → ${to} (${ch.length})`));
   }
-  up.sort((x, y) => y.gain - x.gain);
-  // Ucuzlatma: bir parçayı bir seviye düşürmek en ucuz raid'i değiştirmiyorsa
+  up.sort((x, y) => y.gain - x.gain || x.changes.length - y.changes.length);
+  // Aynı yazılı ve aynı kazançlı tekrarları göster(me): ilkini tut
+  const uniq = new Set(), upU = up.filter(u => { const k = u.text + u.gain; return uniq.has(k) ? false : uniq.add(k); })
+    .filter(u => u.changes.length === 1 || !up.some(o => o.changes.length === 1 && o.gain >= u.gain)); // tek parça aynısını yapıyorsa topluyu gösterme
+  // Ucuzlatma: bir parçayı bir seviye düşürmek en ucuz raid'i değiştirmiyorsa.
+  // Hızlı: dışarıdan ve hedeflerden birer kez tüm hücrelere maliyet; tek parça değişince yeni en ucuz =
+  // min(eski, dış[a] + yeni maliyet + hedef[b], dış[b] + yeni maliyet + hedef[a])
+  const G = graph(b), out = field(b, G, G.outside).dist;
+  const tg = ["tc", "box"].map(t => G.cells(t)).filter(c => c.length).map(c => field(b, G, c).dist);
   for (const layer of ["e", "c"]) for (const key in b[layer]) {
     const p = b[layer][key], i = TIERS.indexOf(p.tier);
     if (i < 3) continue; // sadece metal ve HQ
-    const np = { ...p, tier: TIERS[i - 1] }, nb = clone(b); nb[layer][key] = np;
-    if (minRaid(nb) < base) continue;
+    const np = { ...p, tier: TIERS[i - 1] }, c = pieceRaid(np).sulfur, [u, v] = sides(G, layer, key);
+    if (u < 0 || v < 0) continue;
+    if (tg.some(d => out[u] + c + d[v] < base || out[v] + c + d[u] < base)) continue;
     down.push({ changes: [{ layer, key, piece: np }], text: `${pieceName(p)}: ${changeText(p, np)}`, save: costText(diff(sum(pieceCost(layer, np)), sum(pieceCost(layer, p)))), hq: p.tier === "hq" });
   }
   down.sort((x, y) => y.hq - x.hq);
-  return { base, up: up.slice(0, 4), down: down.slice(0, 5) };
+  return { base, up: upU.slice(0, 4), down: down.slice(0, 5) };
 }
 function sum({ block, extra }) { const s = zero(); for (const r of RES) s[r] = block[r] + extra[r]; return s; }
 

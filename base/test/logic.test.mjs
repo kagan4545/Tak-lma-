@@ -81,3 +81,24 @@ test("base kodu geri döner, bozuk kod hata atar", () => {
   assert.throws(() => decode("çöp"));
   assert.throws(() => decode("RKB1:" + btoa("{}")));
 });
+
+test("hızlı ucuzlatma kontrolü: dış duvarı düşürme önerilmez, iç duvarı önerilir", async () => {
+  const { suggestions: sg } = await import("../src/logic.js");
+  const b = box("metal");
+  // TC'siz ikinci oda (doğuda), ortak duvar metal; dışı metal
+  setPiece(b, "f", cellKey(1, 0), { tier: "metal" });
+  for (const k of [edgeKey("h", 1, 0, 0), edgeKey("h", 1, 1, 0), edgeKey("v", 2, 0, 0)]) setPiece(b, "e", k, { t: "wall", tier: "metal" });
+  setPiece(b, "c", ceilKey(1, 0, 1), { t: "floor", tier: "metal" });
+  const keys = sg(b).down.map(d => d.changes[0].key);
+  assert.ok(!keys.includes(edgeKey("h", 0, 0, 0)), "TC odasının dış duvarı");
+  assert.ok(keys.includes(edgeKey("h", 1, 0, 0)), "boş odanın dış duvarı raid'i değiştirmez");
+});
+
+test("patlayıcı seçimi: sadece roket", async () => {
+  const { setExplosives, pathExplosives } = await import("../src/logic.js");
+  setExplosives(["rocket"]);
+  const p = raidPath(box(), "tc");
+  assert.deepEqual(Object.keys(pathExplosives(p)), ["rocket"]);
+  setExplosives(["c4", "rocket", "satchel", "ammo", "beancan", "hv"]);
+  assert.equal(raidPath(box(), "tc").sulfur, targetCost("stwall"));
+});

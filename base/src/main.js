@@ -1,10 +1,11 @@
 // Base Yapım: 3D kurma ekranı ve analiz paneli
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { L, fmt } from "./engine.gen.js";
+import { L, fmt, EXP } from "./engine.gen.js";
 import {
   TIERS, TIER_NAME, DOOR_NAME, RES_NAME, createBase, setPiece, cellKey, edgeKey, ceilKey,
   buildCost, upkeep, raidPath, suggestions, checks, encode, decode, pieceName, methodLabel, mainTarget,
+  EXPLOSIVES, setExplosives, pathExplosives,
 } from "./logic.js";
 
 const $ = id => document.getElementById(id);
@@ -32,8 +33,9 @@ const doorLabel = (tool, d) => L(...((tool === "window" ? BAR_NAME : tool === "h
 const SAVE = "raidkit-base1";
 let base = createBase();
 try { const s = localStorage.getItem(SAVE); if (s) base = decode(s); } catch (e) {}
-const ui = { tool: "wall", tier: "stone", door: { doorway: "metal", window: "metal", garage: "garage", hatch: "metal" }, level: 0, people: 3, target: "tc", rtab: "raid" };
+const ui = { tool: "wall", tier: "stone", door: { doorway: "metal", window: "metal", garage: "garage", hatch: "metal" }, level: 0, people: 3, target: "tc", exp: ["c4", "rocket", "satchel", "ammo", "beancan", "hv"] };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(SAVE + "-ui")) || {}); } catch (e) {}
+setExplosives(ui.exp);
 const history = [], future = [];
 
 /* ───────── 3D sahne ───────── */
@@ -206,7 +208,7 @@ canvas.addEventListener("pointerdown", ev => {
   if (apply(hover)) changed();
   showGhost(slotAt(ev));
 });
-addEventListener("pointerup", () => { painting = false; });
+addEventListener("pointerup", () => { painting = false; if (timer) { clearTimeout(timer); timer = setTimeout(analyze, 30); } });
 canvas.addEventListener("contextmenu", e => e.preventDefault());
 canvas.addEventListener("pointerleave", () => ghost.clear());
 
@@ -257,7 +259,7 @@ addEventListener("keydown", e => {
 let timer = 0;
 function changed() {
   try { localStorage.setItem(SAVE, encode(base)); } catch (e) {}
-  rebuild(); clearTimeout(timer); timer = setTimeout(analyze, 60);
+  rebuild(); clearTimeout(timer); timer = setTimeout(analyze, painting ? 400 : 80);
 }
 function stepWhere(s) {
   const z = +s.key.split(",")[s.layer === "e" ? 3 : 2];
@@ -265,18 +267,21 @@ function stepWhere(s) {
 }
 const resList = c => Object.keys(RES_NAME).filter(r => c[r]).map(r => `<div class="res"><span>${RES_NAME[r]}</span><b>${fmt(c[r])}</b></div>`).join("") || `<p class="muted">—</p>`;
 function analyze() {
+  timer = 0;
   const P = $("panel");
   const has = t => Object.values(base.d).some(d => d.t === t);
   if (ui.target === "box" && !has("box")) ui.target = "tc";
   const path = raidPath(base, ui.target);
-  hotKeys = new Set(path ? path.steps.map(s => s.layer + s.key) : []);
-  rebuild(); drawPath(path);
+  const hk = new Set(path ? path.steps.map(s => s.layer + s.key) : []);
+  if ([...hk].join() !== [...hotKeys].join()) { hotKeys = hk; rebuild(); }
+  drawPath(path);
   let raidHtml;
   if (!Object.keys(base.f).length) raidHtml = `<p class="muted">${L("Başlamak için Temel aracıyla zemine tıkla ya da “Örnek base”e bas.", "Click the ground with the Foundation tool, or press “Example base”.")}</p>`;
   else if (!path) raidHtml = `<p class="muted">${ui.target === "tc" ? L("TC koy: analiz TC'ye en ucuz yolu bulur.", "Place a TC: the analysis finds the cheapest way to it.") : L("Kutu koy.", "Place a box.")}</p>`;
   else raidHtml = `
     <div class="big">${fmt(path.sulfur)}<small>${L("sülfür", "sulfur")}</small></div>
     <p class="muted" style="margin:4px 0 8px">${path.sulfur === 0 ? L("Hiçbir şey kırmadan girilir!", "No need to break anything!") : L(`Dışarıdan ${ui.target === "tc" ? "TC'ye" : "loot'a"} en ucuz yol (kırmızı)`, `Cheapest way in from outside (red)`)}</p>
+    ${totalLine(path)}
     ${path.steps.filter(s => s.sulfur > 0 || s.what === "open").map((s, i) => `<div class="step"><i>${i + 1}</i><div>${pieceName(s.piece)}${s.what === "door" ? ` · ${L("kapıyı kır", "break the door")}` : s.what === "open" ? ` · ${L("açık", "open")}` : ""}<br><small>${stepWhere(s)}${s.method ? " · " + methodLabel(s.method) : ""}</small></div><b>${fmt(s.sulfur)}</b></div>`).join("")}`;
   const sg = path ? suggestions(base) : { up: [], down: [] };
   const cost = buildCost(base), up = upkeep(base), ch = Object.keys(base.f).length ? checks(base, ui.people) : [];
@@ -284,6 +289,8 @@ function analyze() {
     <section class="card">
       <div class="tabs"><button class="btn${ui.target === "tc" ? " on" : ""}" data-tg="tc">${L("TC'ye raid", "Raid to TC")}</button><button class="btn${ui.target === "box" ? " on" : ""}" data-tg="box"${has("box") ? "" : " disabled"}>${L("Loot'a raid", "Raid to loot")}</button></div>
       ${raidHtml}
+      <p class="muted" style="margin:10px 0 4px">${L("Raider'ın kullanabileceği patlayıcılar", "Explosives the raider can use")}</p>
+      <div class="row">${EXPLOSIVES.map(k => `<button class="btn${ui.exp.includes(k) ? " on" : ""}" data-ex="${k}" style="padding:3px 7px;font-size:.76rem">${EXP[k].name}</button>`).join("")}</div>
     </section>
     ${sg.up.length ? `<section class="card"><h2>${L("Güçlendir", "Strengthen")}</h2>${sg.up.map((s, i) => `<div class="sug"><div>${s.text}<br><span class="plus">+${fmt(s.gain)} ${L("sülfür raid", "sulfur to raid")}</span> <span class="muted">· ${s.cost || L("bedava", "free")}</span></div><button data-up="${i}">${L("Uygula", "Apply")}</button></div>`).join("")}</section>` : ""}
     ${sg.down.length ? `<section class="card"><h2>${L("Ucuzlat (raid değişmez)", "Save (raid unchanged)")}</h2>${sg.down.map((s, i) => `<div class="sug"><div>${s.text}<br><span class="muted">${L("Tasarruf", "Saves")}: ${s.save}</span></div><button data-down="${i}">${L("Uygula", "Apply")}</button></div>`).join("")}<p class="note">${L("Her öneri tek başına denendi. Üstüne gelince parça sarı yanar.", "Each suggestion was tested on its own. Hover to highlight the piece.")}</p></section>` : ""}
@@ -299,6 +306,11 @@ function analyze() {
       <p class="note" style="margin-top:6px">${L("Kodu Claude'a gönder, inceleyip geliştirsin; ya da Claude'un verdiği kodu buraya yapıştır.", "Send the code to Claude for a review, or paste a code Claude gave you.")}</p>
     </section>`;
   P.querySelectorAll("[data-tg]").forEach(b => b.onclick = () => { ui.target = b.dataset.tg; refreshUI(); analyze(); });
+  P.querySelectorAll("[data-ex]").forEach(b => b.onclick = () => {
+    const k = b.dataset.ex, on = ui.exp.includes(k) ? ui.exp.filter(x => x !== k) : [...ui.exp, k];
+    if (!on.length) return toast(L("En az bir patlayıcı seçili kalmalı", "Keep at least one explosive"));
+    ui.exp = on; setExplosives(on); refreshUI(); analyze();
+  });
   P.querySelectorAll("[data-pp]").forEach(b => b.onclick = () => { ui.people = +b.dataset.pp; refreshUI(); analyze(); });
   P.querySelectorAll("[data-up]").forEach(b => b.onclick = () => { const s = sg.up[+b.dataset.up]; pvKeys = new Set(); snapshot(); for (const c of s.changes) base[c.layer][c.key] = c.piece; changed(); });
   P.querySelectorAll("[data-down]").forEach(b => b.onclick = () => { const s = sg.down[+b.dataset.down]; pvKeys = new Set(); snapshot(); for (const c of s.changes) base[c.layer][c.key] = c.piece; changed(); });
@@ -307,6 +319,10 @@ function analyze() {
   P.querySelectorAll("[data-down]").forEach(b => preview(sg.down[+b.dataset.down], b.parentElement));
   $("b-copy").onclick = async () => { const ta = $("code"); try { await navigator.clipboard.writeText(ta.value); toast(L("Kopyalandı", "Copied")); } catch (e) { ta.select(); toast(L("Seçildi: Ctrl+C", "Selected: Ctrl+C")); } };
   $("b-load").onclick = () => { try { const nb = decode($("code").value); snapshot(); base = nb; changed(); frame(); toast(L("Base yüklendi", "Base loaded")); } catch (e) { toast(e.message); } };
+}
+function totalLine(path) {
+  const t = pathExplosives(path), ks = Object.keys(EXP).filter(k => t[k]);
+  return ks.length > 1 || path.steps.filter(s => s.method).length > 1 ? `<p style="margin:0 0 6px;font-size:.84rem">${L("Toplam", "Total")}: <b>${ks.map(k => `${fmt(t[k])} ${EXP[k].name}`).join(" + ")}</b></p>` : "";
 }
 function drawPath(path) {
   pathLine.clear();
