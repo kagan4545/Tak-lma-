@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RaidKit · Base Yapım</title>
+<meta name="claude:search" content="Rust tarzı 3D base kurma aracı. Fareyle temel, duvar, kapı ve TC yerleştirilir; sayfa dışarıdan TC'ye en ucuz raid yolunu kırmızıyla çizer, sülfür maliyetini, güçlendirme önerilerini, yapı maliyetini ve upkeep'i gösterir. Koyu kırmızı RaidKit temasında base planlayıcı ve raid hesaplayıcı.">
 <meta name="description" content="RaidKit Base Yapım: Rust base'ini 3D kur, en ucuz raid yolunu, maliyeti ve upkeep'i gör.">
 <meta name="theme-color" content="#181210">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -65,7 +66,8 @@ canvas { display: block; width: 100%; height: 100%; }
 .toast { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: var(--red-dim); border: 1px solid var(--red); border-radius: 9px; padding: 6px 12px; font-size: .84rem; }
 .note { font-size: .74rem; color: var(--muted); margin: 0; }
 .narrow { display: none; }
-@media (max-width: 899px) { .app { display: none; } .narrow { display: block; padding: 24px; } }
+@media (max-width: 1150px) { .app { grid-template-columns: 190px 1fr 300px; } }
+@media (max-width: 699px) { .app { display: none; } .narrow { display: block; padding: 24px; } }
 </style>
 </head>
 <body>
@@ -79,7 +81,7 @@ canvas { display: block; width: 100%; height: 100%; }
     <section><h2 id="t-lvl">Kat</h2><div class="row lvl" id="levels"></div></section>
     <section class="row" id="actions"></section>
     <p class="note" id="t-help"></p>
-    <p class="note"><a href="index.html" id="t-back">‹ RaidKit</a></p>
+    <p class="note"><a href="https://kagan4545.github.io/Tak-lma-/" id="t-back">‹ RaidKit</a></p>
   </aside>
   <main><canvas id="c"></canvas><div class="hud" id="hud"></div><div class="tip" id="tip" hidden></div><div class="toast" id="toast" hidden></div></main>
   <aside class="right" id="panel"></aside>

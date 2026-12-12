@@ -236,7 +236,11 @@ function actions() {
   $("actions").innerHTML = `<button class="btn" id="a-undo">${L("Geri al", "Undo")}</button><button class="btn" id="a-ex">${L("Örnek base", "Example base")}</button><button class="btn" id="a-clr">${L("Temizle", "Clear")}</button>`;
   $("a-undo").onclick = undo;
   $("a-ex").onclick = () => { snapshot(); base = example(); changed(); frame(); };
-  $("a-clr").onclick = () => { if (!confirm(L("Base silinsin mi?", "Clear the base?"))) return; snapshot(); base = createBase(); changed(); };
+  $("a-clr").onclick = e => { // iki tıkla: ilk tık sorar
+    const b = e.currentTarget;
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = L("Emin misin? Tekrar bas", "Sure? Click again"); setTimeout(() => { delete b.dataset.sure; b.textContent = L("Temizle", "Clear"); }, 2500); return; }
+    delete b.dataset.sure; b.textContent = L("Temizle", "Clear"); snapshot(); base = createBase(); changed(); toast(L("Silindi · Ctrl+Z geri getirir", "Cleared · Ctrl+Z restores"));
+  };
   $("t-help").textContent = L("Tavan aracı bulunduğun katın tavanını koyar. Üst katlar soluk görünür. Rakamlar: RaidKit'in hasar hesabı (dıştan, bomba atarsız). Yapı maliyetleri yaklaşıktır.",
     "The ceiling tool places the roof of the current level. Upper levels are faded. Numbers use RaidKit's damage engine (from outside, no grenade launcher). Build costs are approximate.");
   $("t-sub").textContent = L("Base Yapım", "Base Builder");
@@ -365,8 +369,8 @@ function example() {
 }
 
 /* ───────── Başlat ───────── */
-$("narrow").innerHTML = L("<h2>Base Yapım bilgisayar için</h2><p>Bu sayfayı geniş bir ekranda (bilgisayarda) aç. Telefonda RaidKit'in raid hesabını kullanabilirsin.</p><p><a href='index.html'>‹ RaidKit</a></p>",
-  "<h2>Base Builder is for desktop</h2><p>Open this page on a wide screen. On phones use RaidKit's raid calculator.</p><p><a href='index.html'>‹ RaidKit</a></p>");
+$("narrow").innerHTML = L("<h2>Base Yapım bilgisayar için</h2><p>Bu sayfayı geniş bir ekranda (bilgisayarda) aç. Telefonda RaidKit'in raid hesabını kullanabilirsin.</p><p><a href='https://kagan4545.github.io/Tak-lma-/'>‹ RaidKit</a></p>",
+  "<h2>Base Builder is for desktop</h2><p>Open this page on a wide screen. On phones use RaidKit's raid calculator.</p><p><a href='https://kagan4545.github.io/Tak-lma-/'>‹ RaidKit</a></p>");
 document.documentElement.lang = L("tr", "en");
 if (!Object.keys(base.f).length) base = example();
 function resize() { const r = canvas.parentElement.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); }
