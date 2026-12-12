@@ -312,7 +312,7 @@ function rebuild() {
   for (const k in base.found) { const p = base.found[k]; prism(world, p, FOUND_H + 0.5, -0.5, COLOR[p.tier], sty("found", k, 0), { layer: "found", key: k, lv: 0, top: 0 }); }
   for (const k in base.block) { const p = base.block[k]; prism(world, p, WALL_H, lvlY(p.lv), COLOR[p.tier], sty("block", k, p.lv), { layer: "block", key: k, lv: p.lv, top: p.lv + 1 }); }
   for (const k in base.floor) { const p = base.floor[k]; drawFloor(world, k, p, sty("floor", k, p.lv), { layer: "floor", key: k, lv: p.lv, top: p.lv }); }
-  for (const k in base.edge) { const p = base.edge[k]; drawEdge(world, k, p, sty("edge", k, p.lv), { layer: "edge", key: k, lv: p.lv }); }
+  for (const k in base.edge) { const p = base.edge[k]; drawEdge(world, k, p, sty("edge", k, p.lv), { layer: "edge", key: k, lv: p.lv, ...(["half", "low"].includes(p.t) ? {} : { top: p.lv + 1 }) }); }
   for (const k in base.stair) { const p = base.stair[k]; drawStair(world, p, sty("stair", k, p.lv), { layer: "stair", key: k, lv: p.lv, top: p.lv }); }
   for (const k in base.item) { const p = base.item[k]; drawItem(world, p, sty("item", k, p.lv), { layer: "item", key: k, lv: p.lv, top: p.lv }); }
   solids = []; walkers = [ground];
@@ -692,8 +692,8 @@ function analyze() {
       <div class="tabs">${[1, 2, 3, 4].map(n => `<button class="btn${ui.people === n ? " on" : ""}" data-pp="${n}">${n}</button>`).join("")}</div>
       ${ch.map(c => `<div class="chk ${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "!"}</i><span>${c.text}</span></div>`).join("") || `<p class="muted">—</p>`}
     </section>
-    <section class="card"><h2>${L("Yapı maliyeti", "Build cost")} <span class="muted">· ${cost.blocks} ${L("blok", "blocks")}</span></h2>${resList(cost)}</section>
-    <section class="card"><h2>${L("Upkeep (24 saat)", "Upkeep (24 h)")}</h2>${resList(up)}<p class="note">${L("Kapı ve eşyalar hariç, sadece yapı blokları.", "Building blocks only.")}</p></section>
+    <section class="card"><h2>${L("Yapı maliyeti", "Build cost")} <span class="muted">· ${cost.blocks} ${L("blok", "blocks")}</span></h2>${resList(cost)}<p class="note">${L("Twig koyma odunu dahil (oyunda önce twig konur, sonra yükseltilir).", "Includes the twig wood paid when placing, before upgrading.")}</p></section>
+    <section class="card"><h2>${L("Upkeep (24 saat)", "Upkeep (24 h)")}</h2>${resList(up)}<p class="note">${L("Yapı blokları + kapı, kapak ve pencere parçaları (oyundaki gibi). Kutu, yatak ve TC sayılmaz.", "Building blocks + doors, hatches and window parts, like in game. Boxes, beds and the TC do not count.")}</p></section>
     <section class="card"><h2>${L("Base kodu (isteğe bağlı)", "Base code (optional)")}</h2>
       <p class="note">${L("Sadece base'i Claude'a göstermek için: Kopyala, sohbete yapıştır.", "Only to show the base to Claude: copy and paste it in the chat.")}</p>
       <textarea id="code" spellcheck="false">${encode(base)}</textarea>

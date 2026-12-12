@@ -63,9 +63,12 @@ test("yüksek temel (bunker): tavan yerine dolu blok kırılır", () => {
 test("maliyet ve upkeep", () => {
   const c = buildCost(room());
   assert.equal(c.stones, 300 + 1200 + 150);
-  assert.equal(c.wood, 1000);
+  assert.equal(c.wood, 1000 + 50 + 4 * 50 + 25); // TC + önce konan twig odunu
   assert.equal(c.blocks, 6);
   assert.equal(upkeep(room()).stones, 165);
+  // kapı da upkeep'e eklenir (metal kapı 150 frag → %10 = 15); twig odunu upkeep'e girmez
+  const u = upkeep(room("stone", "metal"));
+  assert.equal(u.frags, 15); assert.equal(u.wood, undefined); assert.equal(u.gears, undefined);
 });
 
 test("öneriler ve 2-3 kişi kontrolü", () => {

@@ -88,6 +88,7 @@ export function pieceCost(layer, p) {
   const block = zero(), extra = zero();
   if (layer === "item") { addTo(extra, ITEM[p.t] || {}, p.n || 1); return { block, extra }; }
   addTo(block, FULL[p.tier], share(layer, p));
+  if (p.tier !== "twig") addTo(block, FULL.twig, share(layer, p)); // oyunda önce twig konur; o odun geri gelmez
   const it = extraItem(layer, p); if (it && ITEM[it]) addTo(extra, ITEM[it]);
   return { block, extra };
 }
@@ -97,7 +98,14 @@ export function buildCost(b) {
   for (const layer of LAYERS) for (const k in b[layer]) { const { block, extra } = pieceCost(layer, b[layer][k]); addTo(c, block); addTo(c, extra); if (layer !== "item") blocks++; }
   return { ...c, blocks };
 }
-// Günlük upkeep: sadece yapı blokları; kademeli oran (ilk 15 blok %10, 50'ye kadar %15, 125'e kadar %20, sonrası %33,3)
+// Günlük upkeep (wiki.facepunch.com/rust/the_tool_cupboard): yapı blokları + kapı, kapak ve pencere parçaları.
+// Oran yapı bloğu sayısına göre kademeli (ilk 15 blok %10, 50'ye kadar %15, 125'e kadar %20, sonrası %33,3).
+// Kapı/kapakta sadece ana malzeme sayılır (dişli, ip ve merdiven odunu sayılmaz; ör. metal kapı 15–50 frag).
+const UPKEEP_ITEM = {
+  "door:wood": { wood: 300 }, "door:metal": { frags: 150 }, "door:hq": { hqm: 20 }, "door:garage": { frags: 300 },
+  "door:dwood": { wood: 350 }, "door:dmetal": { frags: 200 }, "door:dhq": { hqm: 25 },
+  "hatch:metal": { frags: 300 }, "hatch:hq": { hqm: 35 }, "bars:metal": { frags: 25 }, "bars:glass": { hqm: 4 },
+};
 export function upkeepRate(n) {
   if (!n) return 0;
   const seg = (a, c) => Math.max(0, Math.min(n, c) - a);
@@ -105,7 +113,12 @@ export function upkeepRate(n) {
 }
 export function upkeep(b) {
   const c = zero(); let n = 0;
-  for (const layer of BLOCK_LAYERS) for (const k in b[layer]) { const p = b[layer][k]; for (const x in FULL[p.tier]) c[x] += FULL[p.tier][x] * share(layer, p); n++; }
+  for (const layer of BLOCK_LAYERS) for (const k in b[layer]) {
+    const p = b[layer][k], it = UPKEEP_ITEM[extraItem(layer, p)] || {};
+    for (const x in FULL[p.tier]) c[x] += FULL[p.tier][x] * share(layer, p);
+    for (const x in it) c[x] += it[x];
+    n++;
+  }
   const rate = upkeepRate(n), out = {};
   for (const r of RES) if (c[r]) out[r] = Math.ceil(c[r] * rate - 1e-9);
   return out;
