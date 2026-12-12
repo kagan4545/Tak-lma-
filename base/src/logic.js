@@ -1,0 +1,224 @@
+// Base Yapım: base modeli, yapı maliyeti, upkeep, en ucuz raid yolu ve öneriler.
+// Arayüzden bağımsız; node ile test edilir (base/test).
+import { L, fmt, EXP, ORDER, TARGETS, methods } from "./engine.gen.js";
+
+/* ───────── Model ─────────
+   Hücre 3 m kare. f: temel "x,y" (sadece kat 0)
+   e: kenar parçası "h,x,y,z" (y çizgisinde, (x,y-1) ile (x,y) arası) ya da "v,x,y,z" ((x-1,y) ile (x,y) arası)
+   c: kat/tavan "x,y,z" (z. katın tabanı = z-1. katın tavanı, z ≥ 1)
+   d: eşya "x,y,z" (tc, box, bed) */
+export const TIERS = ["twig", "wood", "stone", "metal", "hq"];
+export const cellKey = (x, y, z) => z === undefined ? `${x},${y}` : `${x},${y},${z}`;
+export const edgeKey = (o, x, y, z) => `${o},${x},${y},${z}`;
+export const ceilKey = (x, y, z) => `${x},${y},${z}`;
+export const createBase = () => ({ f: {}, e: {}, c: {}, d: {} });
+export function setPiece(b, layer, key, piece) { if (piece) b[layer][key] = piece; else delete b[layer][key]; }
+
+/* ───────── Maliyet verisi (yaklaşık; Rust wiki, değişebilir) ───────── */
+const FULL = { twig: { wood: 50 }, wood: { wood: 200 }, stone: { stones: 300 }, metal: { frags: 200 }, hq: { hqm: 25 } };
+const SHARE = { foundation: 1, wall: 1, doorway: 0.7, window: 0.7, garage: 0.7, floor: 0.5, hatch: 0.5 };
+const ITEM = {
+  "door:wood": { wood: 300 }, "door:metal": { frags: 150 }, "door:hq": { hqm: 20, gears: 5 },
+  "door:garage": { frags: 300, gears: 2 },
+  "hatch:metal": { frags: 300, gears: 1 }, "hatch:hq": { hqm: 20, gears: 5 },
+  "bars:metal": { frags: 25 }, "bars:glass": { hqm: 4 },
+  tc: { wood: 1000 }, box: { wood: 250, frags: 50 }, bed: { cloth: 30, frags: 100 },
+};
+const RES = ["wood", "stones", "frags", "hqm", "gears", "cloth"];
+export const RES_NAME = { wood: "Wood", stones: "Stones", frags: "Metal Fragments", hqm: "HQM", gears: "Gears", cloth: "Cloth" };
+const zero = () => Object.fromEntries(RES.map(r => [r, 0]));
+const addTo = (acc, obj, k = 1) => { for (const r in obj) acc[r] += Math.ceil(obj[r] * k); };
+
+// Bir parçanın maliyeti (blok + üstündeki kapı/kapak/parmaklık)
+export function pieceCost(kind, p) {
+  const block = zero(), extra = zero();
+  addTo(block, FULL[p.tier], SHARE[kind === "f" ? "foundation" : p.t]);
+  const it = p.t === "doorway" || p.t === "garage" ? "door:" + p.door : p.t === "hatch" ? "hatch:" + p.door : p.t === "window" ? "bars:" + p.door : null;
+  if (it && ITEM[it]) addTo(extra, ITEM[it]);
+  return { block, extra };
+}
+
+export function buildCost(b) {
+  const c = zero(); let blocks = 0;
+  const each = (kind, p) => { const { block, extra } = pieceCost(kind, p); addTo(c, block); addTo(c, extra); blocks++; };
+  for (const k in b.f) each("f", b.f[k]);
+  for (const k in b.e) each("e", b.e[k]);
+  for (const k in b.c) each("c", b.c[k]);
+  for (const k in b.d) addTo(c, ITEM[b.d[k].t] || {});
+  return { ...c, blocks };
+}
+
+// Günlük upkeep: sadece yapı blokları; kademeli oran (ilk 15 blok %10, 50'ye kadar %15, 125'e kadar %20, sonrası %33,3)
+export function upkeepRate(n) {
+  if (!n) return 0;
+  const seg = (a, b) => Math.max(0, Math.min(n, b) - a);
+  return (seg(0, 15) * 0.1 + seg(15, 50) * 0.15 + seg(50, 125) * 0.2 + seg(125, Infinity) * 0.333) / n;
+}
+export function upkeep(b) {
+  const c = zero(); let n = 0;
+  const each = (kind, p) => { addTo(c, pieceCost(kind, p).block); n++; };
+  for (const k in b.f) each("f", b.f[k]);
+  for (const k in b.e) each("e", b.e[k]);
+  for (const k in b.c) each("c", b.c[k]);
+  const rate = upkeepRate(n), out = {};
+  for (const r of RES) if (c[r]) out[r] = Math.ceil(c[r] * rate - 1e-9);
+  return out;
+}
+
+/* ───────── Raid maliyeti ───────── */
+const WALL_T = { wood: "wwall", stone: "stwall", metal: "smwall", hq: "awall" };
+const DOOR_T = { wood: "wdoor", metal: "sdoor", hq: "adoor", garage: "gdoor" };
+const HATCH_T = { metal: "hatch", hq: "ahatch" };
+const best = new Map();
+export function bestMethod(id) {
+  if (!best.has(id)) { const t = TARGETS.find(x => x.id === id); best.set(id, methods(t)[0] || null); }
+  return best.get(id);
+}
+export const targetCost = id => bestMethod(id)?.sulfur ?? Infinity;
+export const methodLabel = m => m ? ORDER.filter(k => m.parts[k]).map(k => `${fmt(m.parts[k])} ${EXP[k].name}`).join(" + ") : "";
+
+// Parçayı kırmanın en ucuz yolu: { sulfur, via: hedef kimliği | null, what }
+export function pieceRaid(p) {
+  const frame = p.tier === "twig" ? { sulfur: 0, via: null, what: "frame" } : { sulfur: targetCost(WALL_T[p.tier]), via: WALL_T[p.tier], what: "frame" };
+  let alt = null;
+  if (p.t === "doorway" || p.t === "garage") alt = DOOR_T[p.door] ? { sulfur: targetCost(DOOR_T[p.door]), via: DOOR_T[p.door], what: "door" } : { sulfur: 0, via: null, what: "open" };
+  if (p.t === "hatch") alt = HATCH_T[p.door] ? { sulfur: targetCost(HATCH_T[p.door]), via: HATCH_T[p.door], what: "door" } : { sulfur: 0, via: null, what: "open" };
+  return alt && alt.sulfur <= frame.sulfur ? alt : frame;
+}
+const PIECE_NAME = { foundation: ["Temel", "Foundation"], wall: ["Duvar", "Wall"], doorway: ["Kapı yeri", "Doorway"], window: ["Pencere", "Window"], garage: ["Garaj çerçevesi", "Wall frame"], floor: ["Kat", "Floor"], hatch: ["Kapaklı kat", "Floor + hatch"] };
+export const TIER_NAME = { twig: ["Twig", "Twig"], wood: ["Ahşap", "Wood"], stone: ["Taş", "Stone"], metal: ["Metal", "Metal"], hq: ["HQ", "HQ"] };
+export const DOOR_NAME = { none: ["Kapısız", "No door"], wood: ["Ahşap kapı", "Wooden door"], metal: ["Metal kapı", "Sheet metal door"], hq: ["HQ kapı", "Armored door"], garage: ["Garaj kapısı", "Garage door"] };
+export const pieceName = p => L(...TIER_NAME[p.tier]) + " " + L(...PIECE_NAME[p.t]).toLowerCase();
+
+/* ───────── En ucuz yol (Dijkstra) ───────── */
+function bounds(b) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = 0;
+  const see = (x, y, z = 0) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); z1 = Math.max(z1, z); };
+  for (const k in b.f) { const [x, y] = k.split(",").map(Number); see(x, y); }
+  for (const k in b.e) { const [o, x, y, z] = k.split(","); see(+x, +y, +z); if (o === "h") see(+x, +y - 1, +z); else see(+x - 1, +y, +z); }
+  for (const k in b.c) { const [x, y, z] = k.split(",").map(Number); see(x, y, z); }
+  for (const k in b.d) { const [x, y, z] = k.split(",").map(Number); see(x, y, z); }
+  if (x0 === Infinity) return null;
+  return { x0: x0 - 1, y0: y0 - 1, x1: x1 + 1, y1: y1 + 1, z1: z1 + 1 };
+}
+
+// Hedefe (tc ya da box) dışarıdan en ucuz yol. Yoksa null.
+export function raidPath(b, target = "tc") {
+  const goals = Object.keys(b.d).filter(k => b.d[k].t === target);
+  if (!goals.length) return null;
+  const B = bounds(b), W = B.x1 - B.x0 + 1, D = B.y1 - B.y0 + 1, H = B.z1 + 1;
+  const id = (x, y, z) => ((z * D) + (y - B.y0)) * W + (x - B.x0);
+  const N = W * D * H, dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), via = new Array(N);
+  const heap = [];
+  const push = (d, n) => { heap.push([d, n]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  // Dışarısı: kutunun kenar hücreleri ve en üst kat
+  for (let z = 0; z < H; z++) for (let y = B.y0; y <= B.y1; y++) for (let x = B.x0; x <= B.x1; x++)
+    if (x === B.x0 || x === B.x1 || y === B.y0 || y === B.y1 || z === B.z1) { dist[id(x, y, z)] = 0; push(0, id(x, y, z)); }
+  const goalSet = new Set(goals.map(k => { const [x, y, z] = k.split(",").map(Number); return id(x, y, z); }));
+  const cost = (layer, key) => { const p = b[layer][key]; return p ? pieceRaid(p).sulfur : 0; };
+  let hit = -1;
+  while (heap.length) {
+    const [d, n] = pop();
+    if (d > dist[n]) continue;
+    if (goalSet.has(n)) { hit = n; break; }
+    const x = n % W + B.x0, y = Math.floor(n / W) % D + B.y0, z = Math.floor(n / (W * D));
+    const go = (nx, ny, nz, layer, key) => {
+      if (nx < B.x0 || nx > B.x1 || ny < B.y0 || ny > B.y1 || nz < 0 || nz > B.z1) return;
+      const m = id(nx, ny, nz), nd = d + cost(layer, key);
+      if (nd < dist[m]) { dist[m] = nd; prev[m] = n; via[m] = [layer, key]; push(nd, m); }
+    };
+    go(x + 1, y, z, "e", edgeKey("v", x + 1, y, z)); go(x - 1, y, z, "e", edgeKey("v", x, y, z));
+    go(x, y + 1, z, "e", edgeKey("h", x, y + 1, z)); go(x, y - 1, z, "e", edgeKey("h", x, y, z));
+    go(x, y, z + 1, "c", ceilKey(x, y, z + 1)); if (z > 0) go(x, y, z - 1, "c", ceilKey(x, y, z));
+  }
+  if (hit < 0) return null;
+  const steps = [];
+  for (let n = hit; prev[n] >= 0; n = prev[n]) {
+    const [layer, key] = via[n], p = b[layer][key];
+    if (!p) continue;
+    const r = pieceRaid(p);
+    steps.unshift({ layer, key, piece: p, sulfur: r.sulfur, what: r.what, method: r.via ? bestMethod(r.via) : null });
+  }
+  return { sulfur: dist[hit], steps, cells: (() => { const c = []; for (let n = hit; n >= 0; n = prev[n]) c.unshift([n % W + B.x0, Math.floor(n / W) % D + B.y0, Math.floor(n / (W * D))]); return c; })() };
+}
+
+// Ana hedef: TC; TC yoksa kutular
+export const mainTarget = b => Object.values(b.d).some(d => d.t === "tc") ? "tc" : "box";
+const minRaid = b => { const t = raidPath(b, "tc"), x = raidPath(b, "box"); return Math.min(t ? t.sulfur : Infinity, x ? x.sulfur : Infinity); };
+
+/* ───────── Öneriler ───────── */
+const clone = b => JSON.parse(JSON.stringify(b));
+function upgrades(p) {
+  const out = [], i = TIERS.indexOf(p.tier);
+  if (i < TIERS.length - 1) out.push({ ...p, tier: TIERS[i + 1] });
+  if (p.t === "doorway") { const nx = { none: "metal", wood: "metal", metal: "hq" }[p.door]; if (nx) out.push({ ...p, door: nx }); }
+  if (p.t === "hatch") { const nx = { none: "metal", metal: "hq" }[p.door]; if (nx) out.push({ ...p, door: nx }); }
+  if (p.t === "garage" && p.door !== "garage") out.push({ ...p, door: "garage" });
+  return out;
+}
+const costText = c => RES.filter(r => c[r]).map(r => `${fmt(c[r])} ${RES_NAME[r]}`).join(" + ");
+const diff = (a, b) => { const d = zero(); for (const r of RES) d[r] = Math.max(0, b[r] - a[r]); return d; };
+const changeText = (a, b) => a.tier !== b.tier ? `${L(...TIER_NAME[a.tier])} → ${L(...TIER_NAME[b.tier])}` : `${L(...DOOR_NAME[a.door] || ["", ""])} → ${L(...DOOR_NAME[b.door])}`;
+
+export function suggestions(b) {
+  const base = minRaid(b), up = [], down = [];
+  if (!isFinite(base)) return { base, up, down };
+  const path = raidPath(b, mainTarget(b));
+  const seen = new Set();
+  for (const s of path.steps) {
+    if (seen.has(s.key + s.layer)) continue; seen.add(s.key + s.layer);
+    for (const np of upgrades(s.piece)) {
+      const nb = clone(b); nb[s.layer][s.key] = np;
+      const gain = minRaid(nb) - base;
+      if (gain <= 0) continue;
+      const pay = diff(sum(pieceCost(s.layer, s.piece)), sum(pieceCost(s.layer, np)));
+      up.push({ layer: s.layer, key: s.key, piece: np, gain, text: `${pieceName(s.piece)}: ${changeText(s.piece, np)}`, cost: costText(pay) });
+    }
+  }
+  up.sort((x, y) => y.gain - x.gain);
+  // Ucuzlatma: bir parçayı bir seviye düşürmek en ucuz raid'i değiştirmiyorsa
+  for (const layer of ["e", "c"]) for (const key in b[layer]) {
+    const p = b[layer][key], i = TIERS.indexOf(p.tier);
+    if (i < 3) continue; // sadece metal ve HQ
+    const np = { ...p, tier: TIERS[i - 1] }, nb = clone(b); nb[layer][key] = np;
+    if (minRaid(nb) < base) continue;
+    down.push({ layer, key, piece: np, text: `${pieceName(p)}: ${changeText(p, np)}`, save: costText(diff(sum(pieceCost(layer, np)), sum(pieceCost(layer, p)))), hq: p.tier === "hq" });
+  }
+  down.sort((x, y) => y.hq - x.hq);
+  return { base, up: up.slice(0, 3), down: down.slice(0, 5) };
+}
+function sum({ block, extra }) { const s = zero(); for (const r of RES) s[r] = block[r] + extra[r]; return s; }
+
+/* ───────── 2-3 kişi kontrolü ───────── */
+export function checks(b, people = 3) {
+  const n = t => Object.values(b.d).filter(d => d.t === t).length;
+  const out = [], tc = raidPath(b, "tc"), found = Object.keys(b.f).length;
+  out.push(n("tc") ? { ok: true, text: L("TC var", "Tool Cupboard placed") } : { ok: false, text: L("TC yok: koymazsan base çürür ve herkes yapı yapar", "No TC: the base will decay and anyone can build") });
+  if (tc) {
+    out.push(tc.sulfur > 0 ? { ok: true, text: L("Base kapalı", "Base is sealed") } : { ok: false, text: L("Base açık: TC'ye hiçbir şey kırmadan ulaşılıyor", "Base is open: TC is reachable without breaking anything") });
+    const layers = tc.steps.filter(s => s.sulfur > 0).length;
+    out.push(layers >= 2 ? { ok: true, text: L(`TC'ye ${layers} katman var`, `${layers} layers to TC`) } : { ok: false, text: L("TC'ye tek katman: en az 2 kapı ya da duvar koy (airlock)", "Only 1 layer to TC: add an airlock") });
+    const goal = people >= 3 ? 12000 : 8000;
+    out.push(tc.sulfur >= goal ? { ok: true, text: L(`Raid ${fmt(tc.sulfur)} sülfür: ${people} kişi için iyi`, `Raid ${fmt(tc.sulfur)} sulfur: good for ${people}`) } : { ok: false, text: L(`Raid ${fmt(tc.sulfur)} sülfür: ${people} kişi için en az ${fmt(goal)} hedefle`, `Raid ${fmt(tc.sulfur)} sulfur: aim for ${fmt(goal)} with ${people} players`) });
+  }
+  out.push(n("bed") >= people ? { ok: true, text: L(`${n("bed")} yatak`, `${n("bed")} beds`) } : { ok: false, text: L(`Yatak az: ${n("bed")} / ${people} (her kişiye 1 yatak)`, `Not enough beds: ${n("bed")} / ${people}`) });
+  out.push(n("box") >= people * 2 ? { ok: true, text: L(`${n("box")} büyük kutu`, `${n("box")} large boxes`) } : { ok: false, text: L(`Kutu az: ${n("box")} / ${people * 2} (kişi başı 2)`, `Not enough boxes: ${n("box")} / ${people * 2}`) });
+  const room = people >= 3 ? 6 : 4;
+  out.push(found >= room ? { ok: true, text: L(`${found} temel: yer yeterli`, `${found} foundations: enough room`) } : { ok: false, text: L(`${found} temel: ${people} kişi için en az ${room}`, `${found} foundations: at least ${room} for ${people}`) });
+  return out;
+}
+
+/* ───────── Base kodu ───────── */
+const b64e = s => typeof btoa === "function" ? btoa(unescape(encodeURIComponent(s))) : Buffer.from(s, "utf8").toString("base64");
+const b64d = s => typeof atob === "function" ? decodeURIComponent(escape(atob(s))) : Buffer.from(s, "base64").toString("utf8");
+export const encode = b => "RKB1:" + b64e(JSON.stringify({ v: 1, f: b.f, e: b.e, c: b.c, d: b.d }));
+export function decode(str) {
+  const s = String(str).trim();
+  if (!s.startsWith("RKB1:")) throw new Error(L("Bu bir base kodu değil", "Not a base code"));
+  let o; try { o = JSON.parse(b64d(s.slice(5))); } catch (e) { throw new Error(L("Base kodu bozuk", "Base code is broken")); }
+  if (!o || o.v !== 1 || !["f", "e", "c", "d"].every(k => o[k] && typeof o[k] === "object")) throw new Error(L("Base kodu eksik", "Base code is incomplete"));
+  const ok = p => p && TIERS.includes(p.tier);
+  if (![...Object.values(o.f), ...Object.values(o.e), ...Object.values(o.c)].every(ok)) throw new Error(L("Base kodunda bilinmeyen parça var", "Unknown piece in base code"));
+  return { f: o.f, e: o.e, c: o.c, d: o.d };
+}
