@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RaidKit · Base Yapım</title>
-<meta name="claude:search" content="Rust tarzı 3D base kurma aracı. Fareyle temel, duvar, kapı ve TC yerleştirilir; sayfa dışarıdan TC'ye en ucuz raid yolunu kırmızıyla çizer, sülfür maliyetini, güçlendirme önerilerini, yapı maliyetini ve upkeep'i gösterir. Koyu kırmızı RaidKit temasında base planlayıcı ve raid hesaplayıcı.">
+<meta name="claude:search" content="Rust tarzı 3D base kurma aracı. Oyuncu gözünden yürüyerek yapı kağıdı daire menüsüyle temel, üçgen temel, yüksek temel, duvar, kat, merdiven, kapı ve TC yerleştirilir; sayfa dışarıdan TC'ye en ucuz raid yolunu kırmızıyla çizer, sülfür maliyetini, güçlendirme önerilerini, yapı maliyetini ve upkeep'i gösterir. Koyu kırmızı RaidKit temasında base planlayıcı ve raid hesaplayıcı.">
 <meta name="description" content="RaidKit Base Yapım: Rust base'ini 3D kur, en ucuz raid yolunu, maliyeti ve upkeep'i gör.">
 <meta name="theme-color" content="#181210">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -64,6 +64,25 @@ canvas { display: block; width: 100%; height: 100%; }
 .hud b { color: var(--fg); }
 .tip { position: absolute; right: 12px; top: 10px; font-size: .8rem; background: #110d0ccc; border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; pointer-events: none; }
 .toast { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: var(--red-dim); border: 1px solid var(--red); border-radius: 9px; padding: 6px 12px; font-size: .84rem; }
+h3 { font: 700 .72rem var(--f-display); letter-spacing: .1em; text-transform: uppercase; color: #8a766d; margin: 0 0 4px; }
+h2 kbd, h3 kbd { font: 500 .66rem var(--f-mono); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.mode .btn { flex: 1; justify-content: center; }
+.btn.chip { padding: 3px 7px; font-size: .74rem; }
+.btn:disabled { opacity: .4; cursor: default; }
+.hud { left: 50%; transform: translateX(-50%); bottom: 8px; white-space: nowrap; font-size: .72rem; }
+.belt { position: absolute; left: 50%; transform: translateX(-50%); bottom: 42px; display: flex; gap: 6px; align-items: end; }
+.belt .cur { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 6px; white-space: nowrap; font: 700 .9rem var(--f-display); letter-spacing: .05em; text-shadow: 0 1px 3px #000; }
+.slot { width: 104px; height: 52px; background: #1b1513d9; border: 2px solid var(--line); border-radius: 8px; font-size: .74rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.slot.on { border-color: var(--red); background: #3a1f19e6; }
+.slot kbd { font: 500 .66rem var(--f-mono); color: var(--muted); }
+.cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #0009; pointer-events: none; }
+.lock { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.9; background: #110d0c99; font-size: .9rem; color: var(--fg); pointer-events: none; }
+.lock b { font: 800 1.5rem var(--f-display); letter-spacing: .06em; text-transform: uppercase; color: var(--red-hi); }
+.radial { position: absolute; inset: 0; pointer-events: none; }
+.ring { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, #110d0ccc 0 18%, #110d0c99 19% 100%); }
+.ri { position: absolute; transform: translate(-50%, -50%); width: 104px; padding: 5px 4px; text-align: center; font-size: .72rem; line-height: 1.15; background: #241a17e6; border: 1.5px solid var(--line); border-radius: 8px; }
+.ri.on { border-color: var(--red); background: #5a2318; color: #fff; transform: translate(-50%, -50%) scale(1.12); }
+.rc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 130px; text-align: center; font: 700 .95rem var(--f-display); letter-spacing: .04em; }
 .note { font-size: .74rem; color: var(--muted); margin: 0; }
 .narrow { display: none; }
 @media (max-width: 1150px) { .app { grid-template-columns: 190px 1fr 300px; } }
@@ -73,17 +92,9 @@ canvas { display: block; width: 100%; height: 100%; }
 <body>
 <div class="narrow" id="narrow"></div>
 <div class="app">
-  <aside>
-    <h1>Raid<b>Kit</b><small id="t-sub">Base Yapım</small></h1>
-    <section><h2 id="t-tools">Parça</h2><div class="grid" id="tools"></div></section>
-    <section id="sec-tier"><h2 id="t-tier">Seviye</h2><div class="row tier" id="tiers"></div></section>
-    <section id="sec-door"><h2 id="t-door">Kapı</h2><div class="row" id="doors"></div></section>
-    <section><h2 id="t-lvl">Kat</h2><div class="row lvl" id="levels"></div></section>
-    <section class="row" id="actions"></section>
-    <p class="note" id="t-help"></p>
-    <p class="note"><a href="https://kagan4545.github.io/Tak-lma-/" id="t-back">‹ RaidKit</a></p>
-  </aside>
-  <main><canvas id="c"></canvas><div class="hud" id="hud"></div><div class="tip" id="tip" hidden></div><div class="toast" id="toast" hidden></div></main>
+  <aside id="left"></aside>
+  <main><canvas id="c"></canvas><div id="cross" class="cross"></div><div id="lock" class="lock"></div><div id="radial" class="radial" hidden></div>
+    <div class="belt" id="belt"></div><div class="hud" id="hud"></div><div class="tip" id="tip" hidden></div><div class="toast" id="toast" hidden></div></main>
   <aside class="right" id="panel"></aside>
 </div>
 <script>/*SCRIPT*/</script>

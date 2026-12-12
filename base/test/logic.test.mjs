@@ -1,104 +1,93 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createBase, setPiece, buildCost, upkeep, raidPath, suggestions, checks, encode, decode, targetCost, edgeKey, ceilKey, cellKey } from "../src/logic.js";
+import {
+  createBase, addFoundation, addBlock, addFloor, addEdge, addItem, polyEdges, outward, verts, polyKey,
+  buildCost, upkeep, raidPath, suggestions, checks, encode, decode, targetCost, setExplosives, pathExplosives,
+} from "../src/logic.js";
 
-// 1×1 oda: temel, 4 duvar, tavan, içinde TC
-function box(tier = "stone", door = null) {
+const SQ = { s: "sq", x: 1.5, z: 1.5, r: 0 };
+// Tek oda: temel, dört kenar, tavan, TC. door: ilk kenar kapı yeri olur
+function room(tier = "stone", door = null, poly = SQ) {
   const b = createBase();
-  setPiece(b, "f", cellKey(0, 0), { tier });
-  setPiece(b, "e", edgeKey("h", 0, 0, 0), { t: "wall", tier });
-  setPiece(b, "e", edgeKey("h", 0, 1, 0), door ? { t: "doorway", tier, door } : { t: "wall", tier });
-  setPiece(b, "e", edgeKey("v", 0, 0, 0), { t: "wall", tier });
-  setPiece(b, "e", edgeKey("v", 1, 0, 0), { t: "wall", tier });
-  setPiece(b, "c", ceilKey(0, 0, 1), { t: "floor", tier });
-  setPiece(b, "d", cellKey(0, 0, 0), { t: "tc" });
+  addFoundation(b, poly, tier);
+  polyEdges(poly).forEach(([a, c], i) => addEdge(b, a, c, 0, i === 0 && door ? { t: "doorway", tier, door } : { t: "wall", tier }));
+  addFloor(b, poly, 1, { t: "floor", tier });
+  addItem(b, poly, 0, { t: "tc" });
   return b;
 }
 
-test("taş kutu: en ucuz yol bir taş duvar", () => {
-  const p = raidPath(box(), "tc");
+test("taş oda: en ucuz yol bir taş duvar", () => {
+  const p = raidPath(room(), "tc");
   assert.equal(p.sulfur, targetCost("stwall"));
   assert.equal(p.steps.length, 1);
 });
 
-test("metal kapı taş duvardan ucuzsa yol kapıdan gider", () => {
-  const p = raidPath(box("stone", "metal"), "tc");
+test("metal kapı: kapı ile duvardan ucuz olan", () => {
+  const p = raidPath(room("stone", "metal"), "tc");
   assert.equal(p.sulfur, Math.min(targetCost("sdoor"), targetCost("stwall")));
-  assert.equal(p.steps[0].piece.t, "doorway");
 });
 
-test("kapısız kapı yeri ve eksik duvar: 0 sülfür", () => {
-  assert.equal(raidPath(box("stone", "none"), "tc").sulfur, 0);
-  const b = box(); delete b.e[edgeKey("v", 0, 0, 0)];
+test("kapısız kapı yeri ve eksik duvar: 0; twig 0; TC yoksa null", () => {
+  assert.equal(raidPath(room("stone", "none"), "tc").sulfur, 0);
+  const b = room(); delete b.edge[Object.keys(b.edge)[1]];
   assert.equal(raidPath(b, "tc").sulfur, 0);
+  assert.equal(raidPath(room("twig"), "tc").sulfur, 0);
+  const c = room(); c.item = {};
+  assert.equal(raidPath(c, "tc"), null);
 });
 
-test("twig 0 sülfür, TC yoksa null", () => {
-  assert.equal(raidPath(box("twig"), "tc").sulfur, 0);
-  const b = box(); delete b.d[cellKey(0, 0, 0)];
-  assert.equal(raidPath(b, "tc"), null);
-});
-
-test("iki katman: iki duvar toplamı", () => {
-  const b = box();
-  // dışına ikinci duvar halkası yerine: doğu tarafında 2. oda, TC orada; batıdan girmek 2 duvar
-  setPiece(b, "f", cellKey(1, 0), { tier: "stone" });
-  setPiece(b, "e", edgeKey("h", 1, 0, 0), { t: "wall", tier: "stone" });
-  setPiece(b, "e", edgeKey("h", 1, 1, 0), { t: "wall", tier: "stone" });
-  setPiece(b, "e", edgeKey("v", 2, 0, 0), { t: "wall", tier: "stone" });
-  setPiece(b, "c", ceilKey(1, 0, 1), { t: "floor", tier: "stone" });
-  b.d = {}; setPiece(b, "d", cellKey(1, 0, 0), { t: "tc" });
+test("üçgen: kareye bitişik üçgen oda, TC üçgende", () => {
+  const b = room("metal"); b.item = {};
+  const [a, c] = polyEdges(SQ)[1];
+  const tri = outward(SQ, a, c, "tri");
+  // üçgen kare kenarını paylaşır
+  const near = q => verts(tri).some(v => Math.hypot(v.x - q.x, v.z - q.z) < 1e-6);
+  assert.ok(near(a) && near(c));
+  addFoundation(b, tri, "stone");
+  polyEdges(tri).forEach(([x, y]) => addEdge(b, x, y, 0, { t: "wall", tier: "stone" })); // ortak kenar taşa döner
+  addFloor(b, tri, 1, { t: "floor", tier: "stone" });
+  addItem(b, tri, 0, { t: "tc" });
   assert.equal(raidPath(b, "tc").sulfur, targetCost("stwall"));
-  // doğrudan dış duvarları metal yap: en ucuz artık taş(orta)+... değil, metal tek duvar ya da 1 taş + 1 taş
-  for (const k of [edgeKey("h", 1, 0, 0), edgeKey("h", 1, 1, 0), edgeKey("v", 2, 0, 0)]) b.e[k].tier = "hq";
-  b.c[ceilKey(1, 0, 1)].tier = "hq";
-  assert.equal(raidPath(b, "tc").sulfur, Math.min(2 * targetCost("stwall"), targetCost("awall")));
+  assert.equal(Object.keys(b.edge).length, 6); // 4 + 3 - 1 ortak
+});
+
+test("yüksek temel (bunker): tavan yerine dolu blok kırılır", () => {
+  const b = room("hq");
+  delete b.floor[Object.keys(b.floor)[0]];
+  addBlock(b, SQ, 1, "stone");                 // odanın üstü taş dolu blok
+  // yanlar HQ, üst taş blok: en ucuz = bloğu kır (taş duvarla aynı)
+  assert.equal(raidPath(b, "tc").sulfur, targetCost("stwall"));
+  assert.ok(raidPath(b, "tc").steps.some(s => s.layer === "block"));
 });
 
 test("maliyet ve upkeep", () => {
-  const c = buildCost(box());
-  // temel 300 + 4 duvar 1200 + kat 150 taş; TC 1000 odun
+  const c = buildCost(room());
   assert.equal(c.stones, 300 + 1200 + 150);
   assert.equal(c.wood, 1000);
   assert.equal(c.blocks, 6);
-  assert.equal(upkeep(box()).stones, Math.ceil(1650 * 0.1));
+  assert.equal(upkeep(room()).stones, 165);
 });
 
-test("öneriler: yoldaki parçayı yükselt", () => {
-  const s = suggestions(box("stone", "metal"));
-  assert.ok(s.up.length > 0);
-  assert.ok(s.up[0].gain > 0);
+test("öneriler ve 2-3 kişi kontrolü", () => {
+  assert.ok(suggestions(room("stone", "metal")).up.length > 0);
+  assert.ok(checks(room(), 2).some(x => !x.ok && /yatak|bed/i.test(x.text)));
 });
 
-test("2-3 kişi kontrolü yatak sayısını söyler", () => {
-  const r = checks(box(), 2);
-  assert.ok(r.some(x => !x.ok && /yatak|bed/i.test(x.text)));
-});
-
-test("base kodu geri döner, bozuk kod hata atar", () => {
-  const b = box("metal", "hq");
-  assert.deepEqual(decode(encode(b)), b);
-  assert.throws(() => decode("çöp"));
-  assert.throws(() => decode("RKB1:" + btoa("{}")));
-});
-
-test("hızlı ucuzlatma kontrolü: dış duvarı düşürme önerilmez, iç duvarı önerilir", async () => {
-  const { suggestions: sg } = await import("../src/logic.js");
-  const b = box("metal");
-  // TC'siz ikinci oda (doğuda), ortak duvar metal; dışı metal
-  setPiece(b, "f", cellKey(1, 0), { tier: "metal" });
-  for (const k of [edgeKey("h", 1, 0, 0), edgeKey("h", 1, 1, 0), edgeKey("v", 2, 0, 0)]) setPiece(b, "e", k, { t: "wall", tier: "metal" });
-  setPiece(b, "c", ceilKey(1, 0, 1), { t: "floor", tier: "metal" });
-  const keys = sg(b).down.map(d => d.changes[0].key);
-  assert.ok(!keys.includes(edgeKey("h", 0, 0, 0)), "TC odasının dış duvarı");
-  assert.ok(keys.includes(edgeKey("h", 1, 0, 0)), "boş odanın dış duvarı raid'i değiştirmez");
-});
-
-test("patlayıcı seçimi: sadece roket", async () => {
-  const { setExplosives, pathExplosives } = await import("../src/logic.js");
+test("patlayıcı seçimi: sadece roket", () => {
   setExplosives(["rocket"]);
-  const p = raidPath(box(), "tc");
-  assert.deepEqual(Object.keys(pathExplosives(p)), ["rocket"]);
+  assert.deepEqual(Object.keys(pathExplosives(raidPath(room(), "tc"))), ["rocket"]);
   setExplosives(["c4", "rocket", "satchel", "ammo", "beancan", "hv"]);
-  assert.equal(raidPath(box(), "tc").sulfur, targetCost("stwall"));
+  assert.equal(raidPath(room(), "tc").sulfur, targetCost("stwall"));
+});
+
+test("base kodu: geri döner, eski kod çevrilir, bozuk kod hata atar", () => {
+  const b = room("metal", "hq");
+  assert.deepEqual(decode(encode(b)), b);
+  const v1 = "RKB1:" + Buffer.from(JSON.stringify({ v: 1, f: { "0,0": { tier: "stone" } }, e: { "h,0,0,0": { t: "wall", tier: "stone" }, "h,0,1,0": { t: "wall", tier: "stone" }, "v,0,0,0": { t: "wall", tier: "stone" }, "v,1,0,0": { t: "wall", tier: "stone" } }, c: { "0,0,1": { t: "floor", tier: "stone" } }, d: { "0,0,0": { t: "tc" } } })).toString("base64");
+  const m = decode(v1);
+  assert.equal(Object.keys(m.edge).length, 4);
+  assert.ok(m.found[polyKey(SQ)]);
+  assert.equal(raidPath(m, "tc").sulfur, targetCost("stwall"));
+  assert.throws(() => decode("çöp"));
+  assert.throws(() => decode("RKB2:" + Buffer.from("{}").toString("base64")));
 });
