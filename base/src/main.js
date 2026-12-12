@@ -45,7 +45,7 @@ const DEPLOY = [
   { id: "d-dmetal", on: "frame", door: "dmetal", n: ["Metal çift kapı", "Sheet metal double door"] },
   { id: "d-dhq", on: "frame", door: "dhq", n: ["HQ çift kapı", "Armored double door"] },
   { id: "h-metal", on: "hatch", door: "metal", n: ["Merdiven kapağı", "Ladder hatch"] },
-  { id: "h-hq", on: "hatch", door: "hq", n: ["HQ merdiven kapağı", "HQ ladder hatch"] },
+  { id: "h-hq", on: "hatch", door: "hq", n: ["HQ merdiven kapağı", "Armored ladder hatch"] },
   { id: "b-metal", on: "window", door: "metal", n: ["Metal parmaklık", "Metal window bars"] },
   { id: "b-glass", on: "window", door: "glass", n: ["Takviyeli cam", "Reinforced glass window"] },
   { id: "tc", item: "tc", n: ["Alet dolabı (TC)", "Tool Cupboard"] },
@@ -625,7 +625,7 @@ function leftPanel() {
     <h2>${L("Kapı ve eşya", "Doors & items")} <kbd>3</kbd></h2><div class="grid">${DEPLOY.map(d => `<button class="btn${sel("deploy", d.id)}" data-deploy="${d.id}">${nm(d)}</button>`).join("")}</div>
     ${ui.mode === "top" ? `<section><h3>${L("Gösterilen kat", "Show levels")}</h3><div class="row tier">${[99, 0, 1, 2, 3].map(v => `<button class="btn${ui.show === v ? " on" : ""}" data-show="${v}">${v === 99 ? L("Hepsi", "All") : v + 1}</button>`).join("")}</div></section>` : ""}
     <section class="row"><button class="btn" id="a-undo">${L("Geri al", "Undo")}</button><button class="btn" id="a-ex">${L("Örnek base", "Example")}</button><button class="btn" id="a-clr">${L("Temizle", "Clear")}</button></section>
-    <p class="note">${L("Rakamlar RaidKit'in hasar hesabı (dıştan, bomba atarsız). Yapı maliyetleri yaklaşık. Yüksek temel bir kat yüksekliğinde içi dolu blok sayılır; canı aynı seviyedeki duvarla aynı.", "Numbers use RaidKit's damage engine (from outside, no grenade launcher). Build costs are approximate. A stacked foundation is a solid block one level tall with wall HP.")}</p>
+    <p class="note">${L("Rakamlar RaidKit'in hasar hesabı (dıştan, bomba atarsız). Yapı ve eşya maliyetleri Rust wiki (rustclash) güncel değerleri. Yüksek temel bir kat yüksekliğinde içi dolu blok sayılır; canı aynı seviyedeki duvarla aynı.", "Numbers use RaidKit's damage engine (from outside, no grenade launcher). Build and item costs follow the current Rust wiki (rustclash). A stacked foundation is a solid block one level tall with wall HP.")}</p>
     <p class="note"><a href="https://kagan4545.github.io/Tak-lma-/">‹ RaidKit</a></p>`;
   el.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => setMode(b.dataset.mode));
   for (const s of ["plan", "hammer", "deploy"]) el.querySelectorAll(`[data-${s}]`).forEach(b => b.onclick = () => { ui.slot = s; ui[s] = b.dataset[s]; refreshUI(); });

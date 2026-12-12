@@ -91,3 +91,17 @@ test("base kodu: geri döner, eski kod çevrilir, bozuk kod hata atar", () => {
   assert.throws(() => decode("çöp"));
   assert.throws(() => decode("RKB2:" + Buffer.from("{}").toString("base64")));
 });
+
+test("güncel oyun maliyetleri (wiki.rustclash.com)", () => {
+  const tri = { s: "tri", x: 0, z: 0, r: 0 };
+  const one = (fn) => { const b = createBase(); fn(b); return buildCost(b); };
+  const [a, c] = polyEdges(SQ)[0];
+  assert.equal(one(b => addEdge(b, a, c, 0, { t: "low", tier: "stone" })).stones, 150);
+  assert.equal(one(b => addEdge(b, a, c, 0, { t: "doorway", tier: "hq", door: "none" })).hqm, 18);
+  assert.equal(one(b => addFloor(b, tri, 1, { t: "roof", tier: "stone" })).stones, 150);
+  assert.equal(one(b => addFloor(b, tri, 1, { t: "frame", tier: "hq", door: "none" })).hqm, 7);
+  const h = one(b => addFloor(b, SQ, 1, { t: "frame", tier: "twig", door: "hq" }));
+  assert.equal(h.hqm, 35); assert.equal(h.gears, 6); assert.equal(h.rope, 1);
+  const bed = one(b => addItem(b, SQ, 0, { t: "bed" }));
+  assert.equal(bed.cloth, 60); assert.equal(bed.sewing, 2);
+});

@@ -59,20 +59,21 @@ export function footprints(b) {
 }
 
 /* ───────── Maliyet verisi (yaklaşık; Rust wiki, değişebilir) ───────── */
+// Kaynak: wiki.rustclash.com (Aralık 2026). Parça payları tam bloğa göre (temel/duvar = 1).
 const FULL = { twig: { wood: 50 }, wood: { wood: 200 }, stone: { stones: 300 }, metal: { frags: 200 }, hq: { hqm: 25 } };
 const SHARE = {
-  found: { sq: 1, tri: 0.5 }, floor: { sq: 0.5, tri: 0.25 }, frame: { sq: 0.5, tri: 0.25 }, roof: { sq: 0.5, tri: 0.25 },
-  wall: 1, doorway: 0.7, window: 0.7, frame_e: 0.5, half: 0.5, low: 0.34, u: 1, l: 1, steps: 0.5, ramp: 1, spiral: { sq: 1, tri: 0.5 },
+  found: { sq: 1, tri: 0.5 }, floor: { sq: 0.5, tri: 0.25 }, frame: { sq: 0.5, tri: 0.25 }, roof: { sq: 0.5, tri: 0.5 },
+  wall: 1, doorway: 0.7, window: 0.7, frame_e: 0.5, half: 0.5, low: 0.5, u: 1, l: 1, steps: 0.5, ramp: 0.5, spiral: { sq: 1, tri: 1 },
 };
 const ITEM = {
   "door:wood": { wood: 300 }, "door:metal": { frags: 150 }, "door:hq": { hqm: 20, gears: 5 },
   "door:garage": { frags: 300, gears: 2 }, "door:dwood": { wood: 350 }, "door:dmetal": { frags: 200 }, "door:dhq": { hqm: 25, gears: 5 },
-  "hatch:metal": { frags: 300, gears: 1 }, "hatch:hq": { hqm: 20, gears: 5 },
+  "hatch:metal": { wood: 300, rope: 1, frags: 300, gears: 3 }, "hatch:hq": { wood: 300, rope: 1, hqm: 35, gears: 6 }, // kapak = tahta merdiven (300 wood + 1 rope) + metal
   "bars:metal": { frags: 25 }, "bars:glass": { hqm: 4 },
-  tc: { wood: 1000 }, box: { wood: 250, frags: 50 }, bed: { cloth: 30, frags: 100 },
+  tc: { wood: 1000 }, box: { wood: 250, frags: 50 }, bed: { cloth: 60, frags: 100, sewing: 2 },
 };
-const RES = ["wood", "stones", "frags", "hqm", "gears", "cloth"];
-export const RES_NAME = { wood: "Wood", stones: "Stones", frags: "Metal Fragments", hqm: "HQM", gears: "Gears", cloth: "Cloth" };
+const RES = ["wood", "stones", "frags", "hqm", "gears", "cloth", "rope", "sewing"];
+export const RES_NAME = { wood: "Wood", stones: "Stones", frags: "Metal Fragments", hqm: "HQM", gears: "Gears", cloth: "Cloth", rope: "Rope", sewing: "Sewing Kit" };
 const zero = () => Object.fromEntries(RES.map(r => [r, 0]));
 const addTo = (acc, obj, k = 1) => { for (const r in obj) acc[r] += Math.ceil(obj[r] * k - 1e-9); };
 const share = (layer, p) => {
